@@ -1,0 +1,29 @@
+# Default deny. Explicitly opt new types of public content in after review.
+*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/pyproject.toml
+!/config/
+!/config/run.json
+!/crossword/
+!/crossword/**/
+!/crossword/**/*.py
+!/tests/
+!/tests/**/
+!/tests/**/*.py
+!/docs/
+!/docs/design.md
+
+# Keep local state private even inside source directories.
+**/__pycache__/
+**/.venv/
+**/.env*
+**/private/
+**/cache/
+**/data/
+**/runs/
+**/submission/
+**/*secret*.py
+**/*credential*.py
+**/check_puzzle.py
