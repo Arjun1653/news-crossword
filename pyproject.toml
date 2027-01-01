@@ -1,0 +1,9 @@
+[project]
+name = "news-crossword"
+version = "0.1.0"
+description = "News crosswords with observable player feedback"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["crossword*"]
