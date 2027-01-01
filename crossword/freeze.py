@@ -1,0 +1,48 @@
+"""Reviewed player-v3 identity. Never derive the expected value from the current run."""
+from . import contracts
+from .creator.select import digest
+from .player import reader, solver, strategy
+from .validation import require
+
+
+# Same source set and digest as the original player audit. This includes the
+# referee, projection, vocabulary, strategy and shared board definitions.
+PLAYER_V3 = "db8ef523e5bd920f14c4010f69ee1788640f64f9e61d1bef88ce2ee00336cb0d"
+VOCABULARY = "ab183a7573d07225552bf50099fbe367d077c197c952c1c7d19c8d49355d33f4"
+SEED = 1703
+DEVELOPMENT = "2024-07-15"
+TRAINING = frozenset(f"2026-12-{day}" for day in range(14, 19))
+HOLDOUT = frozenset(("2026-12-31", "2027-01-01", "2027-01-02"))
+
+
+def player_lock(source):
+    files = {k: v for k, v in source.items()
+             if k.startswith("player/") or k in {"game.py", "contracts.py", "clues.py"}}
+    identity = digest(files)
+    require(identity == PLAYER_V3, "player-v3 fingerprint changed. Restore the reviewed sources")
+    limits = dict(contracts.LIMITS)
+    require(list(limits.items()) == [("sports_fan", 3), ("entertainment_fan", 4),
+                                     ("current_affairs_fan", 6)], "reader limits changed")
+    vocabulary = digest([dict(solver.DEFINITIONS), dict(solver.SYNONYMS)])
+    require(vocabulary == VOCABULARY, "reader vocabulary changed")
+    settings = (reader.HEADLINE_LIMIT, reader.SENTENCE_LIMIT, solver.PASSAGES,
+                strategy.THRESHOLD, strategy.CLOSE, strategy.PENCIL_LIMIT)
+    require(settings == (5, 8, 5, .35, .12, 5), "reader settings changed")
+    return dict(version="player-v3", fingerprint=identity, files=files, vocabulary=vocabulary,
+                limits=limits, full_text={p: p.removesuffix("_fan") for p in limits},
+                remaining_topics="headlines only", headline_terms=reader.HEADLINE_LIMIT,
+                sentence_terms=reader.SENTENCE_LIMIT, passages=solver.PASSAGES,
+                threshold=strategy.THRESHOLD, pencil_gap=strategy.CLOSE,
+                pencil_limit=strategy.PENCIL_LIMIT, model="deterministic local rules")
+
+
+def development_only(config):
+    require(config.development not in TRAINING | HOLDOUT,
+            "reserved date cannot be used for development")
+
+
+def legacy_only(config):
+    # Keep the two-way experiment runnable on fixtures. It cannot implement
+    # the revised protocol, even with a fresh ID.
+    require((TRAINING | HOLDOUT).isdisjoint((config.development, *config.training, *config.evaluation)),
+            "legacy runner cannot use the reserved split. Use baseline for development")

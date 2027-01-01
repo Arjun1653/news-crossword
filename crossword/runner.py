@@ -13,7 +13,8 @@ from .contracts import day
 from .creator.select import digest, rank
 from .engine import prepare, export
 from .evaluation import compare
-from .game import play_all, sessions
+from .freeze import development_only, legacy_only, player_lock
+from .game import play_all, public_board, sessions
 from .learning import update, explain
 from .validation import require, validate
 
@@ -45,18 +46,26 @@ def lock(path, obj):
 
 
 def run_path(root, name):
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name), "invalid run ID")
-    return root / name
+    require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name),
+            "supply an explicit --run-id using letters, digits, hyphens or underscores")
+    require(name.casefold() not in {"official", "creator", "player", "player-v3", "qa",
+                                     "previews", "submission"}
+            and not re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", name, re.I),
+            "reserved run ID. Use a fresh ID")
+    out = root / name
+    require(root.resolve() == root.absolute() and out.resolve() == root.absolute() / name
+            and not out.is_symlink(), "run paths must not redirect to another location")
+    return out
 
 
 def fingerprint(config, data, dates):
-    # Presentation-only changes do not change experimental behaviour.
     base = Path(__file__).parent
     source = {p.relative_to(base).as_posix(): sha256(p.read_bytes()).hexdigest()
-              for p in sorted(base.rglob("*.py")) if p.name not in {"__main__.py", "replay.py"}}
+              for p in sorted(base.rglob("*.py"))}
+    policy = player_lock(source)
     return dict(settings=json.loads(json.dumps(asdict(config))), python=platform.python_version(),
-                code=digest(source), player=digest({k: v for k, v in source.items()
-                        if k.startswith("player/") or k in {"game.py", "contracts.py", "clues.py"}}),
+                code=digest(source), player=policy["fingerprint"], policy=policy,
+                seed=config.seed,
                 snapshots={d: sha256((data / f"{day(d)}.json").read_bytes()).hexdigest() for d in dates},
                 dependencies="stdlib", provider=config.provider, calls=0, cost=0)
 
@@ -66,10 +75,11 @@ def trial(board, pool, puzzle_id, date):
     plays, traces = play_all(board, memories)
     result = export(board, puzzle_id, date, plays)
     validate(result)
-    return dict(puzzle=result, masked=asdict(board.masked()), traces=traces)
+    return dict(puzzle=result, masked=asdict(public_board(board)), traces=traces)
 
 
 def development(config, data, out):
+    development_only(config)
     date = config.development
     pool, candidates, boards, stats = prepare(config, date, data)
     ranking = rank(boards, candidates, {})
@@ -95,8 +105,23 @@ def checkpoint(record, expected, date, before):
     return after, log
 
 
+def legacy_run(config, out, submission):
+    legacy_only(config)
+    run_path(out.parent, out.name)
+    require(submission.resolve() == (out / "submission").absolute(),
+            "submission must be inside this run")
+    path = out / "manifest.json"
+    if out.exists() and any(out.iterdir()):
+        prior = read(path) if path.is_file() and not path.is_symlink() else None
+        require(isinstance(prior, dict) and prior.get("kind") == "paired-v1"
+                and isinstance(prior.get("started"), str),
+                "directory belongs to another run. Use a fresh ID")
+
+
 def train(config, data, out, submission):
+    legacy_run(config, out, submission)
     manifest = fingerprint(config, data, config.training)
+    manifest["kind"] = "paired-v1"
     path = out / "manifest.json"
     manifest["started"] = read(path)["started"] if path.exists() else now()
     lock(path, manifest)
@@ -132,10 +157,12 @@ def train(config, data, out, submission):
 
 
 def evaluate(config, data, out, submission, submission_date):
+    legacy_run(config, out, submission)
     require(submission_date == config.submission, "submission day differs from the locked split")
     manifest = read(out / "manifest.json")
     current = fingerprint(config, data, config.training)
-    require(manifest == dict(current, started=manifest["started"]), "training inputs changed")
+    require(manifest == dict(current, kind="paired-v1", started=manifest["started"]),
+            "training inputs changed")
     frozen = read(out / "frozen.json")
     counts, logs = {}, []
     for i, date in enumerate(config.training, 1):

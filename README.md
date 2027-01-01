@@ -26,7 +26,7 @@ python -m crossword create
 python -m crossword audit-player
 ```
 
-The creator command uses only the development snapshot. It produces three local files under `runs/creator/` with the date in the filename.
+The creator command uses only the development snapshot. It produces three local files under `runs/previews/creator/` with the date in the filename.
 
 - Open the HTML proof to reveal the grid and check individual clues against the source paragraphs. It contains answers and private news text.
 - The masked JSON contains only cells and slots.
@@ -34,7 +34,7 @@ The creator command uses only the development snapshot. It produces three local 
 
 ### Inspect the readers
 
-Open `runs/player/review.html` after running `audit-player`. It shows the three readers on the same development puzzle. Expand a move to see the confirmed letters, candidate scores, tentative alternatives and their sources. When a crossing may distinguish two answers the replay identifies the position and the competing words. Each move is also scored with the letters hidden and with only headlines available, holding the earlier feedback fixed. The audit fails if replacing inaccessible text and reversing the pool changes the memory or the decisions.
+Open `runs/previews/player/review.html` after running `audit-player`. It shows the three readers on the same development puzzle. Expand a move to see the confirmed letters, candidate scores, tentative alternatives and their sources. When a crossing may distinguish two answers the replay identifies the position and the competing words. Each move is also scored with the letters hidden and with only headlines available, holding the earlier feedback fixed. The audit fails if replacing inaccessible text and reversing the pool changes the memory or the decisions.
 
 The private directory also contains `puzzle.json` with the three plays, `trace.json` with the evidence and `manifest.json` with the player fingerprint. Keep all of these files private. The audit reads only development news and performs no learning.
 
@@ -54,15 +54,18 @@ Put one UTF-8 JSON array per date in `data/YYYY-MM-DD.json`. Each item needs exa
 
 Supply more than eight distinct stories for each day, with all three interests represented. At least eight different reports must yield usable entries. If the creator cannot make a board, expand the reviewed same-day manifest in a separate data directory before locking an experiment. Source access, topic labels and completeness need editorial review. The length and duplicate checks alone cannot establish these. The public repository excludes article text, answer keys, local traces and experiment outputs.
 
-## Reproduction
+## Reproduce the integration baseline
 
-Version 0.4 adds associative recall, crossing decisions and supported guesses to the revised player. The creator is unchanged from version 0.3. The original five training days on `main` used different versions of both. Their results apply only to that experiment. Use a new run ID and fresh checkpoints for a revised experiment. Keep evaluation news unseen until that experiment is frozen.
+With the 15 July 2024 development snapshot in place, run this command twice from the repository root using the same checkout and Python version.
 
-Set dates in [the configuration](config/run.json) before training. The collector handles the development date only. Provide five separate training snapshots. Run evaluation only after the three evaluation snapshots are ready and the submission date matches the configuration.
+~~~sh
+python -m crossword baseline --run-id p31a-dev
+~~~
 
-```sh
-python -m crossword train --config config/run.json --run-id revision
-python -m crossword evaluate --run-id revision --submission-date 2027-01-03
-```
+The first invocation reports `created`. It uses seed 1703 and empty creator counts, selects one puzzle, then plays it with three fresh readers. Each reader repeats the same puzzle with hidden article bodies replaced and source order reversed. A change in the projected news, memory, moves or private trace fails the check.
 
-Repeating an unchanged run reuses verified checkpoints. The comparison is saved to `runs/revision/comparison.json` after evaluation. No held-out results are claimed for this revision.
+The second invocation reports `verified` only if the locked inputs, regenerated choice, all ordered guesses and diagnostic evidence agree. It writes nothing. Inspect `runs/p31a-dev/manifest.json` for the fingerprints. The same directory holds `masked.json`, `puzzle.json` with public plays and answers, and a separate private `trace.json`. If you have the external format checker, run it on `puzzle.json`. Keep the entire directory private.
+
+Restore the original version and inputs to verify an existing run. Use a fresh ID for a new development check after a creator change or an interrupted write. A new ID cannot bypass the player freeze. Disposable previews under `runs/previews/` can be regenerated independently.
+
+The earlier experiment on `main` used different agents. The paired training and evaluation code remains available for synthetic rehearsals. It refuses the reserved project dates and requires an explicit, separate run ID. The revised learning experiment has no training or held-out results yet.

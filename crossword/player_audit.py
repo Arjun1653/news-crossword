@@ -21,9 +21,13 @@ def isolated_replay(board, pool, persona, memory, original):
     changed = [replace(a, url="redacted", published_at="redacted",
                        body=a.body if a.topic == interest else f"Confidential Quelmar {i}")
                for i, a in enumerate(reversed(pool))]
+    packet = view(pool, persona)
+    require(packet == view(changed, persona), "hidden facts changed projected news")
     other = remember(changed, persona)
     require(memory == other, "hidden facts changed recall")
     require(original == play(board, other, persona), "hidden facts changed play")
+    full = sum(isinstance(story, FullStory) for story in packet)
+    return dict(full_articles=full, hidden_bodies=len(packet) - full)
 
 
 def evidence(choice, memory, projected, pattern):

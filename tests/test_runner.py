@@ -65,7 +65,8 @@ class LearningTests(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
             cfg = create_fixture(data)
-            out, release = data / "runs", data / "release"
+            out = data / "runs" / "rehearsal"
+            release = out / "submission"
             original = runner.prepare
             def interrupt(config, date, root):
                 if date == config.training[2]:
@@ -78,7 +79,8 @@ class LearningTests(TestCase):
             resumed = runner.train(cfg, data, out, release)
             self.assertEqual(snapshot, (out / "rounds/1.json").read_bytes())
             self.assertEqual(resumed, runner.train(cfg, data, out, release))
-            self.assertEqual(resumed, runner.train(cfg, data, data/"other", data/"copy"))
+            other = data / "runs" / "other"
+            self.assertEqual(resumed, runner.train(cfg, data, other, other / "submission"))
             self.assertEqual(len((release/"improvement.jsonl").read_text().splitlines()), 5)
             with self.assertRaises(ValueError):
                 runner.train(replace(cfg, seed=40), data, out, release)

@@ -33,18 +33,24 @@ def validate(puzzle):
     answers = {w["id"]: w["answer"] for w in words}
     require(sorted(p["persona"] for p in puzzle["plays"]) == sorted(LIMITS), "reader mismatch")
     for play in puzzle["plays"]:
+        require(set(play) == {"persona", "attempts", "words_solved", "gave_up"}
+                and isinstance(play["attempts"], list), "expected only public play fields")
         streak, limit = 0, LIMITS[play["persona"]]
         solved, visible, past = set(), {}, {}
         for move in play["attempts"]:
+            require(isinstance(move, dict) and set(move) == {"word", "guess"}
+                    and type(move["word"]) is str and type(move["guess"]) is str,
+                    "expected only public attempt fields")
             key, guess = move["word"], move["guess"]
             require(key in slots and key not in solved and streak < limit, "ineligible play")
             cells = list(slots[key].cells())
             pattern = "".join(visible.get(c, ".") for c in cells)
             require(guess == "" or (len(guess) == len(cells) and re.fullmatch("[A-Z]+", guess)
                     and all(a == "." or a == b for a, b in zip(pattern, guess))), "impossible guess")
-            attempts = past.setdefault(key, [])
-            require(len(attempts) < 2 and pattern not in attempts, "ineligible retry")
-            attempts.append(pattern)
+            attempts = past.setdefault(key, {})
+            require(len(attempts) < 2 and pattern not in attempts
+                    and (not guess or guess not in attempts.values()), "ineligible retry")
+            attempts[pattern] = guess
             if guess == answers[key]:
                 solved.add(key)
                 visible.update(zip(cells, guess))

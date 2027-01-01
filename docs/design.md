@@ -54,8 +54,16 @@ The offline probe uses deliberately fictional names. With a reliable crossing, t
 
 The players have perfect confirmation, bounded lexical recall and no personal background beyond permitted news and ordinary vocabulary. A small vocabulary can still leave entries blank, and simple word associations can produce overconfident guesses. Capitalisation and nearby words can misidentify relationships. The vocabulary and matching rules were developed with access to example puzzles. Results on development and previously used training dates are regression checks. Actual human behaviour and performance on unseen dates remain unmeasured.
 
-## Evidence of learning
+## Integration baseline
+
+The development replay has two separate checks. First, the version recorded by the original player audit pins the SHA-256 digest of the player package, referee, shared contracts and text helpers. The manifest also records the effective vocabulary, reading permissions, miss limits and strategy settings. The reader is deterministic. Seed 1703 controls the creator's search. Keep the reviewed source files with LF line endings as specified in the repository.
+
+Second, each baseline ID binds the complete engine source, Python version, configuration and development snapshot to a single selection. The manifest records the candidate pool digest, predictions, winning ID and digests of the ordered plays, masked board, exported puzzle and separate private trace. Files are checked as canonical JSON, so object key ordering is immaterial and move order is significant. The manifest is written last. A partial directory cannot be resumed as a complete run.
+
+The referee sends only word IDs and guesses into the public attempt sequence. Validation checks legal transitions independently and rejects extra play or attempt fields. A checkpoint integrity check covers private diagnostics, while the learner can recompute its update without them. The checks detect accidental drift in a trusted local application. Someone able to replace both the checking code and the evidence could bypass them.
+
+## Earlier learning experiment
 
 The creator pools attempts by topic familiarity, headline visibility and clue style. A Beta(2,2) prior keeps an isolated success or miss from dominating the next choice. A reader who never reached a word provides no direct evidence of that word's difficulty.
 
-Train on five distinct days. Compare the initial and learned creator on three unseen days with the same candidate pools and fixed readers. Count how often each reader solves five or six entries, then report distance from that range and early exits. Show unchanged decisions and regressions alongside improvements. The revised creator has no held-out performance measurement.
+The paired runner compares initial and learned selection on the same candidates. It cannot measure the effect of changing generation. Its synthetic tests exercise recovery and evaluation separately from the development baseline. The revised creator has no held-out performance measurement.
