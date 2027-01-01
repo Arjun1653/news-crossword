@@ -23,7 +23,9 @@ def preflight(config, root):
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m crossword")
-    parser.add_argument("command", choices=["preflight", "collect"])
+    parser.add_argument("command", choices=["preflight", "collect", "dev", "train", "evaluate"])
+    parser.add_argument("--run-id", default="official")
+    parser.add_argument("--submission-date")
     parser.add_argument("--sources", type=Path, default=Path("config/development.sources.json"))
     parser.add_argument("--config", default="config/run.json")
     parser.add_argument("--data", type=Path, default=Path("data"))
@@ -33,7 +35,18 @@ def main():
         if args.command == "collect":
             from .collect import collect
             print(json.dumps(collect(config.development, args.sources, args.data)))
-        print(json.dumps(preflight(config, args.data), indent=2))
+        from . import runner
+        out = runner.run_path(Path("runs"), args.run_id)
+        submission = Path("submission") if args.run_id == "official" else out / "submission"
+        if args.command == "train":
+            result = runner.train(config, args.data, out, submission)
+        elif args.command == "evaluate":
+            result = runner.evaluate(config, args.data, out, submission, args.submission_date)
+        elif args.command == "dev":
+            result = runner.development(config, args.data, Path("runs"))
+        else:
+            result = preflight(config, args.data)
+        print(json.dumps(result, indent=2))
     except (OSError, ValueError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)
         return 1
