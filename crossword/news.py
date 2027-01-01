@@ -29,7 +29,9 @@ def parse(row, expected):
         raise ValueError("expected a canonical HTTPS publisher URL")
     if row["topic"] not in TOPICS:
         raise ValueError("unknown topic")
-    body = "\n".join(filter(None, map(plain, row["body"].splitlines())))
+    body = "\n".join(line for line in map(plain, row["body"].splitlines())
+                     if line and not re.match(r"Free .*newsletter|Sign up|After the newsletter|"
+                                               r"View image|Privacy Notice|Skip to|Share this", line, re.I))
     title = plain(row["title"])
     if len(body.split()) < 100 or len(title.split()) < 3 or body.endswith(("…", "...")):
         raise ValueError("headline or body appears incomplete")
@@ -45,17 +47,23 @@ def load_pool(date, root=Path("data")):
     if not isinstance(rows, list):
         raise ValueError("Expected an array of articles")
     urls, titles, bodies = set(), set(), set()
-    articles, rejected = [], []
+    articles, rejected, fingerprints = [], [], []
     for index, row in enumerate(rows):
         try:
             item = parse(row, date)
             title = plain(item.title).casefold()
             body = plain(item.body).casefold()
-            if item.url in urls or title in titles or body in bodies:
+            words = body.split()
+            shingles = set(zip(words, words[1:], words[2:], words[3:]))
+            near_copy = any(len(shingles) >= 40 and
+                            len(shingles & seen) > 0.85 * min(len(shingles), len(seen))
+                            for seen in fingerprints if len(seen) >= 40)
+            if item.url in urls or title in titles or body in bodies or near_copy:
                 raise ValueError("duplicate story")
             urls.add(item.url)
             titles.add(title)
             bodies.add(body)
+            fingerprints.append(shingles)
             articles.append(item)
         except ValueError as exc:
             rejected.append((index, str(exc)))

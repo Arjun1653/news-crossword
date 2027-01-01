@@ -23,12 +23,16 @@ def preflight(config, root):
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m crossword")
-    parser.add_argument("command", choices=["preflight"])
+    parser.add_argument("command", choices=["preflight", "collect"])
+    parser.add_argument("--sources", type=Path, default=Path("config/development.sources.json"))
     parser.add_argument("--config", default="config/run.json")
     parser.add_argument("--data", type=Path, default=Path("data"))
     args = parser.parse_args()
     try:
         config = Config.load(args.config)
+        if args.command == "collect":
+            from .collect import collect
+            print(json.dumps(collect(config.development, args.sources, args.data)))
         print(json.dumps(preflight(config, args.data), indent=2))
     except (OSError, ValueError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)

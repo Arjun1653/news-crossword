@@ -6,6 +6,7 @@
 !/pyproject.toml
 !/config/
 !/config/run.json
+!/config/development.sources.json
 !/crossword/
 !/crossword/**/
 !/crossword/**/*.py
