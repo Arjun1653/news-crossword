@@ -19,10 +19,16 @@ To try the development board, fetch the dated articles in [the development sourc
 ```sh
 python -m crossword collect
 python -m crossword preflight --config config/run.json
-python -m crossword dev
+python -m crossword create
 ```
 
-The development command writes the puzzle and separate private trace to `runs/`. The initial clue provider masks a supported term in a headline or a short passage. A limited reader vocabulary and term-based recall make this a simulation, not a human difficulty benchmark.
+The creator command uses only the development snapshot. It produces three local files under `runs/creator/` with the date in the filename.
+
+- Open the HTML proof to reveal the grid and check individual clues against the source paragraphs. It contains answers and private news text.
+- The masked JSON contains only cells and slots.
+- The other JSON records the initial state, ranking, reason for selection, source locations, discarded proposals and pool digest.
+
+Use `python -m crossword dev` for a separate run with the three simulated readers. The creator never tries boards against those readers during selection.
 
 ## Data and experiments
 
@@ -36,15 +42,17 @@ Put one UTF-8 JSON array per date in `data/YYYY-MM-DD.json`. Each item needs exa
 | `topic` | `sports`, `entertainment`, `current_affairs` or `other` |
 | `body` | Readable article text with paragraph breaks |
 
-Supply more than eight distinct stories for each day, with all three interests represented. Source access, topic labels and completeness need editorial review. The length and duplicate checks alone cannot establish these. The public repository excludes article text, answer keys, local traces and experiment outputs.
+Supply more than eight distinct stories for each day, with all three interests represented. At least eight different reports must yield usable entries. If the creator cannot make a board, expand the reviewed same-day manifest in a separate data directory before locking an experiment. Source access, topic labels and completeness need editorial review. The length and duplicate checks alone cannot establish these. The public repository excludes article text, answer keys, local traces and experiment outputs.
 
-Set the date split in [the configuration](config/run.json) before training. The collector handles the development date only. Provide the five training snapshots separately and keep the three evaluation dates unseen until the creator is frozen.
+## Reproduction
+
+Version 0.2 changes the creator. Its rules and search differ from those used for the original five training days on `main`. The original results apply only to that version. The reader code is unchanged. Use a new run ID and fresh checkpoints for a revised experiment. Keep evaluation news unseen until that experiment is frozen.
+
+Set dates in [the configuration](config/run.json) before training. The collector handles the development date only. Provide five separate training snapshots. Run evaluation only after the three evaluation snapshots are ready and the submission date matches the configuration.
 
 ```sh
-python -m crossword train --config config/run.json --run-id official
-python -m crossword evaluate --run-id official --submission-date 2027-01-03
+python -m crossword train --config config/run.json --run-id revision
+python -m crossword evaluate --run-id revision --submission-date 2027-01-03
 ```
 
-The second command needs all three evaluation snapshots and a submission date matching the configuration. Use a new run ID for a changed experiment. Repeating an unchanged run reuses verified checkpoints. Compare the original and learned versions in `runs/official/comparison.json` after evaluation.
-
-**Current status.** The five training rounds completed. Ten of fifteen reader sessions solved five or six entries. The learned ranking selected a different candidate from the initial ranking on three of the five days. Held-out improvement has yet to be measured.
+Repeating an unchanged run reuses verified checkpoints. The comparison is saved to `runs/revision/comparison.json` after evaluation. No held-out results are claimed for this revision.

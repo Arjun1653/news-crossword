@@ -14,6 +14,7 @@ from crossword.evaluation import summary
 from crossword.learning import update
 from crossword.validation import validate
 from test_grid import fixture
+from stories import story
 
 
 def create_fixture(root):
@@ -24,11 +25,7 @@ def create_fixture(root):
         items = []
         for i, entry in enumerate(fixture()):
             name = entry.answer.title()
-            headline = f"{name} wins regional exhibition number {i} for coastal gardens"
-            body = f"{name} was chosen for the exhibition at the annual festival. " * 12
-            items.append(dict(title=headline, body=body, topic=INTERESTS[i % 3],
-                              url=f"https://news.fixture.org/{date}/{i}",
-                              published_at=date + "T10:00:00Z"))
+            items.append(story(name, i, date))
         runner.write(root / f"{date}.json", items)
     return cfg
 

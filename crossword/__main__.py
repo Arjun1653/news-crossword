@@ -5,13 +5,13 @@ from pathlib import Path
 import sys
 
 from .contracts import Config
-from .clues import starters
+from .creator.clues import extract
 from .news import load_pool
 
 
 def preflight(config, root):
     pool, rejects = load_pool(config.development, root)
-    sample = next((c for a in pool for c in starters(a)), None)
+    sample = next(iter(extract(pool)[0]), None)
     if not sample:
         raise ValueError("Local provider could not extract a supported answer")
     return dict(development=config.development, dates_disjoint=True,
@@ -23,7 +23,7 @@ def preflight(config, root):
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m crossword")
-    parser.add_argument("command", choices=["preflight", "collect", "dev", "train", "evaluate"])
+    parser.add_argument("command", choices=["preflight", "collect", "create", "dev", "train", "evaluate"])
     parser.add_argument("--run-id", default="official")
     parser.add_argument("--submission-date")
     parser.add_argument("--sources", type=Path, default=Path("config/development.sources.json"))
@@ -35,6 +35,14 @@ def main():
         if args.command == "collect":
             from .collect import collect
             print(json.dumps(collect(config.development, args.sources, args.data)))
+            return 0
+        if args.command == "create":
+            from .creator.review import review
+            print(json.dumps(review(config, args.data, Path("runs") / "creator"), indent=2))
+            return 0
+        if args.command == "preflight":
+            print(json.dumps(preflight(config, args.data), indent=2))
+            return 0
         from . import runner
         out = runner.run_path(Path("runs"), args.run_id)
         submission = Path("submission") if args.run_id == "official" else out / "submission"
@@ -42,10 +50,8 @@ def main():
             result = runner.train(config, args.data, out, submission)
         elif args.command == "evaluate":
             result = runner.evaluate(config, args.data, out, submission, args.submission_date)
-        elif args.command == "dev":
-            result = runner.development(config, args.data, Path("runs"))
         else:
-            result = preflight(config, args.data)
+            result = runner.development(config, args.data, Path("runs"))
         print(json.dumps(result, indent=2))
     except (OSError, ValueError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)

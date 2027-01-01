@@ -8,17 +8,14 @@ from crossword.__main__ import preflight
 from crossword.contracts import Config, INTERESTS
 from crossword.news import parse, load_pool
 from crossword.clues import leaks
+from stories import story
 
 CONFIG = Config.load("config/run.json")
 
 
 def stories():
-    return [dict(title=f"Marlow hosts community event number {i}",
-                 url=f"https://news.fixture.org/reports/{i}",
-                 published_at=CONFIG.development + "T12:00:00+05:30",
-                 topic=INTERESTS[i % 3],
-                 body=f"Marlow edition {i}. " + "Synthetic test paragraph with words. " * 25)
-            for i in range(9)]
+    return [story(name, i, CONFIG.development) for i, name in enumerate(
+        "Marlow North Grove Green Banks Stone Blue Wells Fields".split())]
 
 
 class LaunchTests(unittest.TestCase):
