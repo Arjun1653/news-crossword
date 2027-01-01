@@ -23,7 +23,8 @@ def preflight(config, root):
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m crossword")
-    parser.add_argument("command", choices=["preflight", "collect", "create", "dev", "train", "evaluate"])
+    parser.add_argument("command", choices=["preflight", "collect", "create", "probe-player",
+                                            "audit-player", "dev", "train", "evaluate"])
     parser.add_argument("--run-id", default="official")
     parser.add_argument("--submission-date")
     parser.add_argument("--sources", type=Path, default=Path("config/development.sources.json"))
@@ -31,6 +32,10 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("data"))
     args = parser.parse_args()
     try:
+        if args.command == "probe-player":
+            from .player_probe import show
+            show()
+            return 0
         config = Config.load(args.config)
         if args.command == "collect":
             from .collect import collect
@@ -39,6 +44,10 @@ def main():
         if args.command == "create":
             from .creator.review import review
             print(json.dumps(review(config, args.data, Path("runs") / "creator"), indent=2))
+            return 0
+        if args.command == "audit-player":
+            from .player_audit import run
+            print(json.dumps(run(config, args.data, Path("runs") / "player"), indent=2))
             return 0
         if args.command == "preflight":
             print(json.dumps(preflight(config, args.data), indent=2))

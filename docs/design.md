@@ -20,7 +20,29 @@ For each entry, take the largest product of a crossing’s value and the neighbo
 
 ## Readers and referee
 
-The sports, entertainment and current affairs readers each see complete reporting for their interest and only headlines elsewhere. They read a wider pool before seeing any puzzle. Each session starts fresh. The referee owns the solution and reveals letters only after a correct answer.
+All readers see the same wider daily pool of headlines. Each also gets complete reporting for one interest. The quit limits are three consecutive misses for sports, four for entertainment and six for current affairs. No reader gets the body of an `other` story.
+
+### What the reader can know
+
+The projection step uses the reviewed topic label. It copies only the title and a local number for unrelated stories, and adds the body for an in-topic story. A reader's source numbers are assigned after sorting the permitted fields. Neither the URL nor the order in which articles were collected enters recall. No selected-story list crosses this boundary.
+
+Each session makes fresh, immutable notes. A headline contributes up to five salient terms and each permitted sentence up to eight. Notes can include adjacent capitalised pairs, plus up to four scores, numbers or short acronyms as context. A name clue can then recall the correct first name associated with a surname, even if another person appears nearby. The reader retains no raw article text between puzzles.
+
+This is an application-level boundary within trusted Python code. It depends on correct topic labels and a fixed input pool. A headline may genuinely reveal an off-topic fact. A fact reported in two places can be learned from either permitted mention. There is no external language model, embedding service or web retrieval during play.
+
+### How a guess is made
+
+For each eligible slot, retrieve at most five notes that match the clue and offer a compatible term. A small, separately maintained English vocabulary can supply everyday words. It contains no news-specific name list. The solver checks explicit name associations, clue context, length, earlier rejections and every confirmed letter. A fully confirmed pattern can be copied directly. Recalled news terms must be present in an accessible note.
+
+Each guess receives `0.50 × cue fit + 0.30 × support + 0.20 × fraction of letters visible`. Cue fit counts distinct matched concepts as a fraction of the query. Support is 1 for recall and 0.5 for vocabulary alone. If the top two scores are a and b, confidence is `0.75 × a + 0.25 × (a − b)`. This ranks guesses without estimating a probability. Ties use clue number and direction. Below 0.35 the reader defers. When no stronger entry is available, the reader submits a blank.
+
+The referee holds the key. A correct guess reveals the whole entry and clears the streak. A wrong word or blank reveals nothing and adds one miss. Only a new crossing permits a retry, at most once per slot. A rejected word cannot be repeated. A reader stops at its miss limit, after solving all entries or when no eligible move remains. The reader sees only its own feedback. The learner receives observable attempts and outcomes.
+
+### What the checks establish
+
+The offline probe uses deliberately fictional names. A separate test makes the actual solver guess DANCER, solve SONG, then revise its answer to SINGER. The development audit verifies the origin of each displayed candidate and repeats each session after changing hidden inputs. Removing a cue from one move tests that decision under the same prior feedback. A fresh game without that cue could take a different route.
+
+The players have perfect confirmation, bounded lexical recall and no personal background beyond permitted news and ordinary vocabulary. They can be overly cautious and leave entries blank. Capitalisation and nearby words can misidentify relationships. The vocabulary and matching rules were developed with access to example puzzles. Results on development and previously used training dates are regression checks. Actual human behaviour and performance on unseen dates remain unmeasured.
 
 ## Evidence of learning
 

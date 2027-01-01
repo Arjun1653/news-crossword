@@ -12,7 +12,10 @@ Use Python 3.11 or newer from the repository root. The engine uses the standard 
 
 ```sh
 python -m unittest discover -s tests -v
+python -m crossword probe-player
 ```
+
+The probe needs no news downloads. Watch the real solver respond when a fictional guest's name changes inside one article, then when the name appears in a headline. A second example shows why two different crossing letters can carry different amounts of information.
 
 To try the development board, fetch the dated articles in [the development source list](config/development.sources.json) or supply a local snapshot. The collector needs network access and depends on the publisher still serving readable article pages. Check its failure report and inspect the resulting text before using it. It refuses to overwrite existing snapshots.
 
@@ -20,6 +23,7 @@ To try the development board, fetch the dated articles in [the development sourc
 python -m crossword collect
 python -m crossword preflight --config config/run.json
 python -m crossword create
+python -m crossword audit-player
 ```
 
 The creator command uses only the development snapshot. It produces three local files under `runs/creator/` with the date in the filename.
@@ -27,6 +31,12 @@ The creator command uses only the development snapshot. It produces three local 
 - Open the HTML proof to reveal the grid and check individual clues against the source paragraphs. It contains answers and private news text.
 - The masked JSON contains only cells and slots.
 - The other JSON records the initial state, ranking, reason for selection, source locations, discarded proposals and pool digest.
+
+### Inspect the readers
+
+Open `runs/player/review.html` after running `audit-player`. It shows the three readers on the same development puzzle. Expand a move to see the public pattern, the candidate scores and their sources. Each move is also scored with the letters hidden and with only headlines available, holding the earlier feedback fixed. The audit fails if replacing inaccessible text and reversing the pool changes the memory or the decisions.
+
+The private directory also contains `puzzle.json` with the three plays, `trace.json` with the evidence and `manifest.json` with the player fingerprint. Keep all of these files private. The audit reads only development news and performs no learning.
 
 Use `python -m crossword dev` for a separate run with the three simulated readers. The creator never tries boards against those readers during selection.
 
@@ -46,7 +56,7 @@ Supply more than eight distinct stories for each day, with all three interests r
 
 ## Reproduction
 
-Version 0.2 changes the creator. Its rules and search differ from those used for the original five training days on `main`. The original results apply only to that version. The reader code is unchanged. Use a new run ID and fresh checkpoints for a revised experiment. Keep evaluation news unseen until that experiment is frozen.
+Version 0.3 combines the revised creator and revised player. The original five training days on `main` used different versions of both. Their results apply only to that experiment. Use a new run ID and fresh checkpoints for a revised experiment. Keep evaluation news unseen until that experiment is frozen.
 
 Set dates in [the configuration](config/run.json) before training. The collector handles the development date only. Provide five separate training snapshots. Run evaluation only after the three evaluation snapshots are ready and the submission date matches the configuration.
 
