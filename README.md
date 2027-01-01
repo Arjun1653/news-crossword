@@ -38,7 +38,17 @@ Open `runs/previews/player/review.html` after running `audit-player`. It shows t
 
 The private directory also contains `puzzle.json` with the three plays, `trace.json` with the evidence and `manifest.json` with the player fingerprint. Keep all of these files private. The audit reads only development news and performs no learning.
 
-Use `python -m crossword dev` for a separate run with the three simulated readers. The creator never tries boards against those readers during selection.
+### Inspect what the creator can observe
+
+Run `python -m crossword dev` with the development snapshot. The creator selects one board before play. The command writes three private files under `runs/previews/` without updating the creator.
+
+| File | Contents |
+|---|---|
+| `dev.json` | The puzzle, answer key and three public play records |
+| `dev.observations.json` | Reconstructed patterns, crossing sources, retries, streaks and one outcome per reader and word |
+| `dev.trace.json` | Private diagnostics including the solver's candidate lists and confidence |
+
+To check a retry, find its `previous_turn` in the same reader's attempts. Each `new_letters` entry identifies the intervening correct submission and the position it revealed. A word with no attempts has a `null` outcome and contributes no evidence. The learner uses only the creator's own features and the reconstructed observations.
 
 ## Data and experiments
 
@@ -59,12 +69,12 @@ Supply more than eight distinct stories for each day, with all three interests r
 With the 15 July 2024 development snapshot in place, run this command twice from the repository root using the same checkout and Python version.
 
 ~~~sh
-python -m crossword baseline --run-id p31a-dev
+python -m crossword baseline --run-id my-baseline
 ~~~
 
 The first invocation reports `created`. It uses seed 1703 and empty creator counts, selects one puzzle, then plays it with three fresh readers. Each reader repeats the same puzzle with hidden article bodies replaced and source order reversed. A change in the projected news, memory, moves or private trace fails the check.
 
-The second invocation reports `verified` only if the locked inputs, regenerated choice, all ordered guesses and diagnostic evidence agree. It writes nothing. Inspect `runs/p31a-dev/manifest.json` for the fingerprints. The same directory holds `masked.json`, `puzzle.json` with public plays and answers, and a separate private `trace.json`. If you have the external format checker, run it on `puzzle.json`. Keep the entire directory private.
+The second invocation reports `verified` only if the locked inputs, regenerated choice, all ordered guesses and diagnostic evidence agree. It writes nothing. Inspect `runs/my-baseline/manifest.json` for the fingerprints. The same directory holds `masked.json`, `puzzle.json` with public plays and answers, and a separate private `trace.json`. If you have the external format checker, run it on `puzzle.json`. Keep the entire directory private.
 
 Restore the original version and inputs to verify an existing run. Use a fresh ID for a new development check after a creator change or an interrupted write. A new ID cannot bypass the player freeze. Disposable previews under `runs/previews/` can be regenerated independently.
 

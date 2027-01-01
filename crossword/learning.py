@@ -1,29 +1,32 @@
 """Only submitted attempts and the creator's own entries can change the state."""
+from .contracts import LIMITS
 from .creator.select import estimate, group
+from .observations import Session
 
 
-def update(before, board, plays):
+def update(before, board, sessions: tuple[Session, ...]):
+    """Consume the verified final outcome per reader and word, never individual misses."""
     entries = {s.id: e for s, e in zip(board.slots, board.entries, strict=True)}
+    if (type(sessions) is not tuple or any(type(s) is not Session for s in sessions)
+            or tuple(s.persona for s in sessions) != tuple(LIMITS)
+            or any(tuple(w.word for w in s.words) != tuple(entries) for s in sessions)):
+        raise ValueError("expected one verified session per reader on the same slots")
     after = {key: list(pair) for key, pair in before.items()}
-    observations = {}
+    grouped = {}
     readers = {}
-    for play in plays:
-        name = play["persona"]
-        attempted, solved = set(), set()
-        for move in play["attempts"]:
-            key = move["word"]
-            attempted.add(key)
-            if entries[key].answer == move["guess"]:
-                solved.add(key)
-        readers[name] = dict(solved=len(solved), misses=len(play["attempts"])-len(solved),
-                             quit=play["gave_up"], unattempted=len(entries)-len(attempted))
-        for key in sorted(attempted):
+    for session in sessions:
+        name = session.persona
+        readers[name] = session.summary()
+        for word in sorted(session.words, key=lambda w: w.word):
+            if word.solved is None:
+                continue
+            key = word.word
             feature = group(entries[key], name)
-            outcome = int(key not in solved)
+            outcome = int(not word.solved)
             after.setdefault(feature, [0, 0])[outcome] += 1
-            observations.setdefault(feature, [[], []])[outcome].append(f"{name}/{key}")
+            grouped.setdefault(feature, [[], []])[outcome].append(f"{name}/{key}")
     changes = []
-    for key, (hits, misses) in sorted(observations.items()):
+    for key, (hits, misses) in sorted(grouped.items()):
         old, new = estimate(before, key), estimate(after, key)
         direction = "higher" if new > old else "lower" if new < old else "unchanged"
         changes.append(dict(group=key, successes=hits, failures=misses,

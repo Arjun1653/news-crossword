@@ -16,7 +16,7 @@ from .evaluation import compare
 from .freeze import development_only, legacy_only, player_lock
 from .game import play_all, public_board, sessions
 from .learning import update, explain
-from .validation import require, validate
+from .validation import require, validate_round
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -71,11 +71,18 @@ def fingerprint(config, data, dates):
 
 
 def trial(board, pool, puzzle_id, date):
+    result, _ = _observed_trial(board, pool, puzzle_id, date)
+    return result
+
+
+def _observed_trial(board, pool, puzzle_id, date):
     memories = sessions(pool)
     plays, traces = play_all(board, memories)
     result = export(board, puzzle_id, date, plays)
-    validate(result)
-    return dict(puzzle=result, masked=asdict(public_board(board)), traces=traces)
+    rebuilt, observations = validate_round(result)
+    require(rebuilt.slots == board.slots, "exported board differs from the played board")
+    evidence = dict(puzzle=result, masked=asdict(public_board(board)), traces=traces)
+    return evidence, observations
 
 
 def development(config, data, out):
@@ -83,8 +90,9 @@ def development(config, data, out):
     date = config.development
     pool, candidates, boards, stats = prepare(config, date, data)
     ranking = rank(boards, candidates, {})
-    result = trial(boards[ranking[0]["id"]], pool, "dev", date)
+    result, observations = _observed_trial(boards[ranking[0]["id"]], pool, "dev", date)
     write(out / "dev.json", result["puzzle"])
+    write(out / "dev.observations.json", [asdict(s) for s in observations])
     write(out / "dev.trace.json", result | dict(search=stats, ranking=ranking))
     return stats | dict(plays=result["puzzle"]["plays"])
 
@@ -96,10 +104,12 @@ def checkpoint(record, expected, date, before):
     require(log["round"] == expected and log["date"] == date
             and content["before"] == before and content["puzzle"]["news_date"] == date,
             "checkpoint sequence mismatch")
-    board = validate(content["puzzle"])
+    board, observations = validate_round(content["puzzle"])
+    require(digest(content.get("observations")) == digest([asdict(s) for s in observations]),
+            "recorded observations differ from public attempts")
     entries = tuple(replace(e, style=style)
                     for e, style in zip(board.entries, content["styles"], strict=True))
-    after, scores, changes = update(before, replace(board, entries=entries), content["puzzle"]["plays"])
+    after, scores, changes = update(before, replace(board, entries=entries), observations)
     require(after == content["after"] and scores == log["readers"] and changes == log["changes"],
             "checkpoint observations do not reconcile")
     return after, log
@@ -135,12 +145,13 @@ def train(config, data, out, submission):
             ranking = rank(boards, candidates, counts) if counts else initial
             board = boards[ranking[0]["id"]]
             selection = explain(ranking, initial)
-            result = trial(board, pool, f"round-{i}", date)
-            after, readers, changes = update(counts, board, result["puzzle"]["plays"])
+            result, observations = _observed_trial(board, pool, f"round-{i}", date)
+            after, readers, changes = update(counts, board, observations)
             log = dict(round=i, date=date, readers=readers, selection=selection,
                        changes=changes, before=digest(counts), after=digest(after),
                        timestamp=now(), pool_digest=stats["pool_digest"])
             content = result | dict(log=log, search=stats, before=counts, after=after,
+                                   observations=[asdict(s) for s in observations],
                                    ranking=ranking, initial_ranking=initial,
                                    styles=[e.style for e in board.entries],
                                    elapsed_seconds=round(perf_counter()-start, 4))

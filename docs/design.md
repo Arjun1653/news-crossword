@@ -62,6 +62,16 @@ Second, each baseline ID binds the complete engine source, Python version, confi
 
 The referee sends only word IDs and guesses into the public attempt sequence. Validation checks legal transitions independently and rejects extra play or attempt fields. A checkpoint integrity check covers private diagnostics, while the learner can recompute its update without them. The checks detect accidental drift in a trusted local application. Someone able to replace both the checking code and the evidence could bypass them.
 
+## Reconstructing feedback
+
+`validation.validate_round` reconstructs the entries from the exported puzzle. Then `observations.observe` checks all three readers against that board. Each replay starts with no letters. The only inputs from the reader are the ordered word IDs and guesses. Reported scores and quit flags must agree with the replay. The observer has no dependency on the player, referee, original articles or audit trace.
+
+Each attempt captures its pattern **before** the guess and its miss streak and solved count **after** the guess. Turns and letter positions start at one. Only a correct submission can supply a new letter. A crossing records its source turn, source word, destination word, position and letter. The session keeps all such opportunities, even when the reader quits before trying the destination. The attempt's `new_letters` refers to those same events since its preceding attempt or since the opening move. Count each crossing once.
+
+In a fictional test, ROAD reveals the last R of SINGER. DANCER fits and is rejected. NEST and SONG then reveal N and S. The retry sees `S.N..R`, with only N and S new. Solving it contributes one success for this word. A failed retry contributes one failure, although both misses still count in the game. A slot never tried remains unknown. This records when help became available. It cannot establish whether the reader needed that help.
+
+The learner consumes immutable sessions in canonical reader order. The synthetic runner saves a separate observation record and reconstructs it from the public plays on checkpoint verification. It rejects discrepancies even if the enclosing checksum was recomputed. Private diagnostic data never enters that reconstruction.
+
 ## Earlier learning experiment
 
 The creator pools attempts by topic familiarity, headline visibility and clue style. A Beta(2,2) prior keeps an isolated success or miss from dominating the next choice. A reader who never reached a word provides no direct evidence of that word's difficulty.

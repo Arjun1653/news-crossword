@@ -11,7 +11,7 @@ from crossword.contracts import Config, LIMITS
 from crossword.creator.select import digest
 from crossword.engine import build
 from crossword.player import strategy
-from crossword.validation import validate
+from crossword.validation import validate, validate_round
 from stories import story
 from test_grid import fixture
 from test_player import miniature
@@ -37,6 +37,18 @@ class BaselineTests(TestCase):
 
     def replay(self):
         return baseline.run(self.cfg, self.data, self.runs, "first")
+
+    def test_development_report_rebuilds_without_private_trace_or_update(self):
+        out = self.runs / "previews"
+        with patch.object(runner, "update", side_effect=AssertionError("development learned")):
+            runner.development(self.cfg, self.data, out)
+        (out / "dev.trace.json").unlink()
+        puzzle = runner.read(out / "dev.json")
+        self.assertEqual(set(puzzle), {"puzzle_id", "news_date", "grid", "words", "plays"})
+        _, sessions = validate_round(puzzle)
+        report = runner.read(out / "dev.observations.json")
+        self.assertEqual(digest(report), digest([asdict(s) for s in sessions]))
+        self.assertEqual({p.name for p in out.iterdir()}, {"dev.json", "dev.observations.json"})
 
     def test_one_choice_three_fresh_readers_and_read_only_reproduction(self):
         # No training/evaluation snapshots exist. Even a read would fail.
@@ -225,7 +237,12 @@ class LegacyBoundaryTests(TestCase):
                 changed["digest"] = digest(changed["content"])
                 with patch.object(runner, "update", wraps=runner.update) as update:
                     self.assertEqual(reconcile(changed), original)
-                    self.assertEqual(update.call_args.args[2], record["content"]["puzzle"]["plays"])
+                    _, expected = validate_round(record["content"]["puzzle"])
+                    self.assertEqual(update.call_args.args[2], expected)
+            changed["content"]["observations"][0]["attempts"][0]["pattern"] = "FORGED"
+            changed["digest"] = digest(changed["content"])
+            with self.assertRaisesRegex(ValueError, "differ from public attempts"):
+                reconcile(changed)
             path = out / "manifest.json"
             runner.write(path, runner.read(path) | {"player": "changed"})
             saved = snapshot(root)

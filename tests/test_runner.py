@@ -12,6 +12,7 @@ from crossword.creator.grid import generate
 from crossword.creator.select import estimate, rank, variants
 from crossword.evaluation import summary
 from crossword.learning import update
+from crossword.observations import observe
 from crossword.validation import validate
 from test_grid import fixture
 from stories import story
@@ -36,12 +37,28 @@ class LearningTests(TestCase):
         self.assertEqual(estimate({"g": [1, 3]}, "g"), .375)
         self.assertEqual(estimate({}, "g"), .5)
         board = generate(fixture(), 5, 10000, 1)[0][0]
-        key = board.slots[0].id
-        plays = [dict(persona="sports_fan", gave_up=False, attempts=[
-            dict(word=key, guess=""), dict(word=key, guess=board.entries[0].answer)])]
-        state, scores, _ = update({}, board, plays)
-        self.assertEqual(list(state.values()), [[1, 0]])
-        self.assertEqual(scores["sports_fan"]["unattempted"], 7)
+        first = board.slots[0]
+        i = next(i for i, slot in enumerate(board.slots[1:], 1)
+                 if set(first.cells()).intersection(slot.cells()))
+        crossing = board.slots[i].id
+        plays = []
+        for name, limit in LIMITS.items():
+            moves = []
+            if name == "sports_fan":
+                moves = [dict(word=first.id, guess=""),
+                         dict(word=crossing, guess=board.entries[i].answer),
+                         dict(word=first.id, guess=board.entries[0].answer)]
+            blanks = [dict(word=s.id, guess="") for s in board.slots
+                      if s.id not in (first.id, crossing)]
+            plays.append(dict(persona=name, gave_up=True, words_solved=2 if moves else 0,
+                              attempts=moves + blanks[:limit]))
+        state, scores, changes = update({}, board, observe(board, plays))
+        self.assertEqual(sum(pair[0] for pair in state.values()), 2)
+        self.assertEqual(sum(pair[1] for pair in state.values()), sum(LIMITS.values()))
+        self.assertEqual(scores["sports_fan"], dict(solved=2, misses=4, quit=True, unattempted=3))
+        key = "sports_fan/" + first.id
+        self.assertEqual(sum(c["successes"].count(key) for c in changes), 1)
+        self.assertFalse(any(key in c["failures"] for c in changes))
 
     def test_reverse_feedback_changes_preference(self):
         candidates = fixture()
