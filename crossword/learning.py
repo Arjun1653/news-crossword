@@ -1,7 +1,81 @@
 """Only submitted attempts and the creator's own entries can change the state."""
+from copy import deepcopy
+
 from .contracts import LIMITS
-from .creator.select import estimate, group
+from .creator.features import KEYS, features
 from .observations import Session
+
+
+RULE = "accessibility-v1"
+WEIGHT = 4  # provisional parent strength, also the low-support reporting threshold
+
+
+def empty_state():
+    return dict(version=RULE, observations=0, groups={}, types={}, cues={})
+
+
+def checked_state(counts):
+    """Only {} denotes a cold start. Never reinterpret an older run's flat counts."""
+    if counts == {}:
+        return empty_state()
+    if (not isinstance(counts, dict) or counts.get("version") != RULE
+            or counts.keys() != empty_state().keys()):
+        raise ValueError("incompatible learning rule")
+    for table, keys in KEYS.items():
+        if not isinstance(counts[table], dict) or not counts[table].keys() <= keys:
+            raise ValueError("unknown learning category")
+        for pair in counts[table].values():
+            if (not isinstance(pair, list) or len(pair) != 2
+                    or any(type(n) is not int or n < 0 for n in pair)):
+                raise ValueError("invalid outcome counts")
+    if (type(counts["observations"]) is not int
+            or counts["observations"] != sum(map(sum, counts["groups"].values()))):
+        raise ValueError("observation total differs from parent counts")
+    for table, axis in (("types", 1), ("cues", 0)):
+        # Even with unsupported tags, neither projection can invent successes
+        # or failures in any headline exposure or interest bucket.
+        for bucket in {key.split("/")[0] for key in counts[table]}:
+            for outcome in (0, 1):
+                available = sum(pair[outcome] for key, pair in counts["groups"].items()
+                                if key.split("/")[axis] == bucket)
+                used = sum(pair[outcome] for key, pair in counts[table].items()
+                           if key.split("/")[0] == bucket)
+                if used > available:
+                    raise ValueError("child counts exceed available outcomes")
+    return counts
+
+
+def estimate(groups, key):
+    successes, failures = groups.get(key, (0, 0))
+    return (2 + successes) / (4 + successes + failures)
+
+
+def accessibility(counts, tags):
+    """Report all three views. A shared child shrinks to this query's own parent."""
+    parent = estimate(counts["groups"], tags.group)
+
+    def view(table, key, is_parent=False):
+        hits, misses = counts[table].get(key, (0, 0))
+        n = hits + misses
+        p = parent if is_parent or not n else (hits + WEIGHT * parent) / (n + WEIGHT)
+        support = ("unsupported" if key is None else "unseen" if not n
+                   else "sparse" if n < WEIGHT else "observed")
+        return dict(key=key, counts=[hits, misses], p=p, support=support)
+
+    group = view("groups", tags.group, True)
+    family = view("types", tags.answer_type)
+    cue = view("cues", tags.cue)
+    base = (parent if family["p"] == cue["p"] == parent
+            else (parent + family["p"] + cue["p"]) / 3)
+    return dict(group=group, answer_type=family, cue=cue, base=base)
+
+
+def profile(counts, board):
+    """Record estimates for the selected board only, including unsupported tags."""
+    current = checked_state(counts)
+    return {f"{name}/{slot.id}": accessibility(current, features(entry, name))
+            for name in LIMITS
+            for slot, entry in zip(board.slots, board.entries, strict=True)}
 
 
 def update(before, board, sessions: tuple[Session, ...]):
@@ -11,7 +85,8 @@ def update(before, board, sessions: tuple[Session, ...]):
             or tuple(s.persona for s in sessions) != tuple(LIMITS)
             or any(tuple(w.word for w in s.words) != tuple(entries) for s in sessions)):
         raise ValueError("expected one verified session per reader on the same slots")
-    after = {key: list(pair) for key, pair in before.items()}
+    before = checked_state(before)
+    after = deepcopy(before)
     grouped = {}
     readers = {}
     for session in sessions:
@@ -21,18 +96,23 @@ def update(before, board, sessions: tuple[Session, ...]):
             if word.solved is None:
                 continue
             key = word.word
-            feature = group(entries[key], name)
+            tags = features(entries[key], name)
             outcome = int(not word.solved)
-            after.setdefault(feature, [0, 0])[outcome] += 1
-            grouped.setdefault(feature, [[], []])[outcome].append(f"{name}/{key}")
+            after["observations"] += 1
+            for table, label in (("groups", tags.group), ("types", tags.answer_type),
+                                 ("cues", tags.cue)):
+                if label is not None:
+                    after[table].setdefault(label, [0, 0])[outcome] += 1
+            grouped.setdefault(tags.group, [[], []])[outcome].append(f"{name}/{key}")
     changes = []
     for key, (hits, misses) in sorted(grouped.items()):
-        old, new = estimate(before, key), estimate(after, key)
+        old, new = estimate(before["groups"], key), estimate(after["groups"], key)
         direction = "higher" if new > old else "lower" if new < old else "unchanged"
         changes.append(dict(group=key, successes=hits, failures=misses,
-                            previous_counts=before.get(key, [0, 0]), new_counts=after[key],
+                            previous_counts=before["groups"].get(key, [0, 0]),
+                            new_counts=after["groups"][key],
                             previous_p=old, new_p=new,
-                            effect=f"{direction} predicted solve rate for matching entries"))
+                            effect=f"{direction} parent estimate for matching entries"))
     return after, readers, changes
 
 

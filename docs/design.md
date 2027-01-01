@@ -14,9 +14,9 @@ These are bounded heuristics. A publisher can change its markup, a full-looking 
 
 The search starts on a movable board. Every new entry crosses a placed word and the full span must fit nine rows and columns. Each attempted placement consumes a fixed budget. After placement the board is centred, scanned again, numbered in reading order and checked for connectivity. Each layout has eight distinct answers from eight different articles. Rendering considers direct, indirect and mixed styles and rejects clues that disclose another entry. Before scoring, the creator favours two entries per interest where possible, fewer repeated headline names and a variety of clue forms. A stable seed produces the same candidate pool independently of reader results.
 
-For each reader, a group uses topic familiarity, headline visibility and clue style. Given successes `s` and failures `f`, the starting estimate is `p = (2 + s) / (4 + s + f)`. A crossing's estimated value is the share of plausible alternatives excluded by that letter. The creator uses same-length near synonyms and same-kind names or works with shared context. An empty rival set contributes zero and appears as unavailable in the proof.
+Each entry starts with a [base accessibility estimate](#learning-from-attempted-words) for each reader. A crossing's estimated value is the share of plausible alternatives excluded by that letter. The creator uses same-length near synonyms and same-kind names or works with shared context. An empty rival set contributes zero and appears as unavailable in the proof.
 
-For each entry, take the largest product of a crossing’s value and the neighbouring entry’s estimated probability. Call this `h`. The adjusted estimate is `p + 0.25 × (1 − p) × h`. The multiplier is fixed. Estimates are summed per reader. Rank by the largest reader distance to the 5–6 target, then total distance, coverage, crossing value, source diversity and candidate ID. A stable-ID decision is a tie on all substantive measures. These estimates are predictions and need evaluation against recorded play.
+For each entry, take the largest product of a crossing’s value and the neighbouring entry’s base estimate. Call this `h`. The adjusted estimate is `b + 0.25 × (1 − b) × h`. Estimates are summed per reader. Rank by the largest reader distance to the 5–6 target, then total distance, coverage, crossing value, source diversity and candidate ID. A stable-ID decision is a tie on all substantive measures. These estimates are predictions and need evaluation against recorded play.
 
 ## Readers and referee
 
@@ -71,6 +71,26 @@ Each attempt captures its pattern **before** the guess and its miss streak and s
 In a fictional test, ROAD reveals the last R of SINGER. DANCER fits and is rejected. NEST and SONG then reveal N and S. The retry sees `S.N..R`, with only N and S new. Solving it contributes one success for this word. A failed retry contributes one failure, although both misses still count in the game. A slot never tried remains unknown. This records when help became available. It cannot establish whether the reader needed that help.
 
 The learner consumes immutable sessions in canonical reader order. The synthetic runner saves a separate observation record and reconstructs it from the public plays on checkpoint verification. It rejects discrepancies even if the enclosing checksum was recomputed. Private diagnostic data never enters that reconstruction.
+
+## Learning from attempted words
+
+The creator tags each candidate before play. The `accessibility-v1` rule reuses each attempted reader–word outcome in three views. Only the parent table determines the observation total. A miss followed by a successful retry contributes one success. An unreached word contributes nothing.
+
+| View | Grouping | Estimate |
+|---|---|---|
+| Parent | Interest match × whole-word headline exposure × direct or indirect wording | `p = (2 + successes) / (4 + attempts)` |
+| Answer type | Headline exposure × ordinary term, given name, surname, work title or other entity | `(type successes + 4 × p) / (type attempts + 4)` |
+| Primary cue | Interest match × one identifying detail | `(cue successes + 4 × p) / (cue attempts + 4)` |
+
+The base estimate `b` is the arithmetic mean of those three numbers. A type can share evidence across interests. A cue can share evidence across wording styles. Each uses the current entry’s parent, so the same child counts can produce different estimates for different entries. An unseen parent starts at 0.5. A missing or unrecognised child inherits its parent exactly.
+
+For example, three successes in four attempts give a parent estimate of 0.625. With one success for the type and one failure for the cue, the child estimates are 0.7 and 0.5. The mean is about 0.6083. Reversing the outcomes gives 0.375, 0.3 and 0.5, averaging about 0.3917.
+
+The creator recognises its own clue templates. The first supported cue wins in this order — amount, named person, team, event, place, role. For example, “Surname of actor Vera” uses the person, while “Director of ‘Sunrise’, by surname” uses the role. A date or match score alone cannot supply an amount. Some useful details, including company and film names, lack a cue class. The rule can miss or misclassify unfamiliar wording.
+
+The synthetic runner records the rule version and the selected board’s pre-play and updated estimates in each private checkpoint. Each view includes a key, success and failure counts, estimate and support label. Unsupported and unseen cases are separate. One to three observations are labelled sparse. Replay rebuilds the tags from the clue, answer, headline, topic and saved style, then checks both profiles. The learned tables contain only category counts. Historical flat counts are incompatible.
+
+The settings are provisional. These estimates describe attempts, which depend on the reader reaching a clue. The views overlap and cannot establish the causal effect of a cue. Changing selection in a fictional example establishes that feedback reaches the ranking code. Measuring improvement requires an independent evaluation.
 
 ## Earlier learning experiment
 

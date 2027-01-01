@@ -15,7 +15,7 @@ from .engine import prepare, export
 from .evaluation import compare
 from .freeze import development_only, legacy_only, player_lock
 from .game import play_all, public_board, sessions
-from .learning import update, explain
+from .learning import RULE, explain, profile, update
 from .validation import require, validate_round
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -65,7 +65,7 @@ def fingerprint(config, data, dates):
     policy = player_lock(source)
     return dict(settings=json.loads(json.dumps(asdict(config))), python=platform.python_version(),
                 code=digest(source), player=policy["fingerprint"], policy=policy,
-                seed=config.seed,
+                seed=config.seed, learning_rule=RULE,
                 snapshots={d: sha256((data / f"{day(d)}.json").read_bytes()).hexdigest() for d in dates},
                 dependencies="stdlib", provider=config.provider, calls=0, cost=0)
 
@@ -90,8 +90,11 @@ def development(config, data, out):
     date = config.development
     pool, candidates, boards, stats = prepare(config, date, data)
     ranking = rank(boards, candidates, {})
-    result, observations = _observed_trial(boards[ranking[0]["id"]], pool, "dev", date)
+    board = boards[ranking[0]["id"]]
+    prior = profile({}, board)
+    result, observations = _observed_trial(board, pool, "dev", date)
     write(out / "dev.json", result["puzzle"])
+    write(out / "dev.accessibility.json", dict(version=RULE, before=prior))
     write(out / "dev.observations.json", [asdict(s) for s in observations])
     write(out / "dev.trace.json", result | dict(search=stats, ranking=ranking))
     return stats | dict(plays=result["puzzle"]["plays"])
@@ -109,8 +112,14 @@ def checkpoint(record, expected, date, before):
             "recorded observations differ from public attempts")
     entries = tuple(replace(e, style=style)
                     for e, style in zip(board.entries, content["styles"], strict=True))
-    after, scores, changes = update(before, replace(board, entries=entries), observations)
-    require(after == content["after"] and scores == log["readers"] and changes == log["changes"],
+    board = replace(board, entries=entries)
+    after, scores, changes = update(before, board, observations)
+    expected_profile = dict(version=RULE, before=profile(before, board), after=profile(after, board))
+    require(digest(content.get("accessibility")) == digest(expected_profile),
+            "accessibility estimates differ from creator evidence")
+    require(digest(after) == digest(content["after"]) and scores == log["readers"]
+            and changes == log["changes"] and log["before"] == digest(before)
+            and log["after"] == digest(after),
             "checkpoint observations do not reconcile")
     return after, log
 
@@ -145,12 +154,15 @@ def train(config, data, out, submission):
             ranking = rank(boards, candidates, counts) if counts else initial
             board = boards[ranking[0]["id"]]
             selection = explain(ranking, initial)
+            prior = profile(counts, board)
             result, observations = _observed_trial(board, pool, f"round-{i}", date)
             after, readers, changes = update(counts, board, observations)
             log = dict(round=i, date=date, readers=readers, selection=selection,
                        changes=changes, before=digest(counts), after=digest(after),
                        timestamp=now(), pool_digest=stats["pool_digest"])
             content = result | dict(log=log, search=stats, before=counts, after=after,
+                                   accessibility=dict(version=RULE, before=prior,
+                                                      after=profile(after, board)),
                                    observations=[asdict(s) for s in observations],
                                    ranking=ranking, initial_ranking=initial,
                                    styles=[e.style for e in board.entries],

@@ -48,7 +48,11 @@ class BaselineTests(TestCase):
         _, sessions = validate_round(puzzle)
         report = runner.read(out / "dev.observations.json")
         self.assertEqual(digest(report), digest([asdict(s) for s in sessions]))
-        self.assertEqual({p.name for p in out.iterdir()}, {"dev.json", "dev.observations.json"})
+        prior = runner.read(out / "dev.accessibility.json")["before"]
+        self.assertEqual(len(prior), 24)
+        self.assertTrue(all(row["base"] == .5 for row in prior.values()))
+        self.assertEqual({p.name for p in out.iterdir()},
+                         {"dev.json", "dev.observations.json", "dev.accessibility.json"})
 
     def test_one_choice_three_fresh_readers_and_read_only_reproduction(self):
         # No training/evaluation snapshots exist. Even a read would fail.

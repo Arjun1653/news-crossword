@@ -5,38 +5,18 @@ from hashlib import sha256
 import json
 import re
 from ..contracts import LIMITS, INTERESTS
+from ..learning import accessibility, checked_state
 from .definitions import SENSES
 from .clues import CAP, normal, terms
+from .features import features, kind
 
 
 def digest(value):
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def group(entry, persona):
-    own = entry.article.topic == persona.removesuffix("_fan")
-    headline = entry.answer in terms(entry.article.title)
-    return "/".join(["own" if own else "other", "headline" if headline else "detail", entry.style])
-
-
-def estimate(counts, key):
-    successes, failures = counts.get(key, (0, 0))
-    return (2 + successes) / (4 + successes + failures)
-
-
 def distance(score):
     return max(5 - score, 0, score - 6)
-
-
-def kind(entry):
-    clue = entry.clue.lower()
-    if "surname" in clue:
-        return "surname"
-    if "first name" in clue or "given name" in clue:
-        return "given"
-    if clue.startswith(("film ranked", "film reviewed", "word before", "word after")):
-        return "work"
-    return None
 
 
 def variants(boards, candidates):
@@ -123,11 +103,20 @@ def links(board, candidates, cache=None):
 def rank(boards, candidates, counts):
     records = []
     cache = {}
+    current = checked_state(counts)
+    bases = {}
+
+    def score_entry(entry, persona):
+        key = (entry.answer, entry.clue, entry.article.title, entry.article.topic, entry.style, persona)
+        if key not in bases:
+            bases[key] = accessibility(current, features(entry, persona))["base"]
+        return bases[key]
+
     for key, board in boards.items():
         edges = links(board, candidates, cache)
         predicted = {}
         for persona in LIMITS:
-            base = [estimate(counts, group(e, persona)) for e in board.entries]
+            base = [score_entry(e, persona) for e in board.entries]
             help_score = [0.] * len(base)
             for i, j, value, _ in edges:
                 help_score[i] = max(help_score[i], value * base[j])

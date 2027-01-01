@@ -7,9 +7,8 @@ from unittest.mock import patch
 
 from crossword.contracts import Article, Candidate, LIMITS, Puzzle, Slot
 from crossword.creator.grid import generate
-from crossword.creator.select import estimate
 from crossword.game import play, play_all, sessions
-from crossword.learning import update
+from crossword.learning import empty_state, estimate, update
 from crossword.observations import Crossing, observe
 from test_grid import fixture
 from test_player import miniature
@@ -68,19 +67,20 @@ class Observations(TestCase):
                 self.assertIs(report.words[0].solved, False)
                 self.assertEqual(report.summary(), dict(solved=3, misses=2, quit=False, unattempted=0))
                 state, _, _ = update({}, comb(), reports)
-                self.assertEqual(state["own/headline/direct"], [3, 1])
-                self.assertEqual(state["other/headline/direct"], [6, 2])
-                self.assertEqual(estimate(state, "own/headline/direct"), .625)
+                self.assertEqual(state["groups"]["own/headline/direct"], [3, 1])
+                self.assertEqual(state["groups"]["other/headline/direct"], [6, 2])
+                self.assertEqual(estimate(state["groups"], "own/headline/direct"), .625)
 
     def test_reversed_evidence_and_quit_at_exact_limit(self):
         plays = public([("1A", "SINGER"), ("1D", ""), ("2D", ""), ("3D", "")], 1, True)
-        before = {"other/headline/direct": [1, 2]}
+        before = empty_state() | dict(groups={"other/headline/direct": [1, 2]}, observations=3)
+        original = deepcopy(before)
         reports = observe(comb(), plays[::-1])
         self.assertEqual([r.stop for r in reports], ["quit", "exhausted", "exhausted"])
         state, _, _ = update(before, comb(), reports)
-        self.assertEqual(before, {"other/headline/direct": [1, 2]})
-        self.assertEqual(state["own/headline/direct"], [1, 3])
-        self.assertEqual(estimate(state, "own/headline/direct"), .375)
+        self.assertEqual(before, original)
+        self.assertEqual(state["groups"]["own/headline/direct"], [1, 3])
+        self.assertEqual(estimate(state["groups"], "own/headline/direct"), .375)
         self.assertEqual(reports, observe(comb(), plays))
 
     def test_quit_keeps_partly_revealed_and_unseen_words_unknown(self):
@@ -95,7 +95,8 @@ class Observations(TestCase):
             plays.append(dict(persona=name, attempts=attempts, gave_up=True, words_solved=1))
         reports = observe(board, plays)
         state, _, changes = update({}, board, reports)
-        self.assertEqual(sum(sum(row) for row in state.values()), 3 + sum(LIMITS.values()))
+        self.assertEqual(sum(map(sum, state["groups"].values())), 3 + sum(LIMITS.values()))
+        self.assertEqual(state["observations"], 3 + sum(LIMITS.values()))
         for report in reports:
             self.assertEqual(report.stop, "quit")
             self.assertTrue(any(c.word == target.id for c in report.crossings))

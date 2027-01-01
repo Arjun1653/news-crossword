@@ -9,9 +9,9 @@ from unittest.mock import patch
 from crossword import runner
 from crossword.contracts import Config, LIMITS, INTERESTS
 from crossword.creator.grid import generate
-from crossword.creator.select import estimate, rank, variants
+from crossword.creator.select import rank, variants
 from crossword.evaluation import summary
-from crossword.learning import update
+from crossword.learning import empty_state, estimate, update
 from crossword.observations import observe
 from crossword.validation import validate
 from test_grid import fixture
@@ -53,8 +53,8 @@ class LearningTests(TestCase):
             plays.append(dict(persona=name, gave_up=True, words_solved=2 if moves else 0,
                               attempts=moves + blanks[:limit]))
         state, scores, changes = update({}, board, observe(board, plays))
-        self.assertEqual(sum(pair[0] for pair in state.values()), 2)
-        self.assertEqual(sum(pair[1] for pair in state.values()), sum(LIMITS.values()))
+        self.assertEqual(sum(pair[0] for pair in state["groups"].values()), 2)
+        self.assertEqual(sum(pair[1] for pair in state["groups"].values()), sum(LIMITS.values()))
         self.assertEqual(scores["sports_fan"], dict(solved=2, misses=4, quit=True, unattempted=3))
         key = "sports_fan/" + first.id
         self.assertEqual(sum(c["successes"].count(key) for c in changes), 1)
@@ -67,7 +67,8 @@ class LearningTests(TestCase):
         options = {"a": board, "b": alternate}
         def preference(style):
             counts = {f"{topic}/headline/{style}": [2, 1] for topic in ("own", "other")}
-            return rank(options, candidates, counts)[0]["id"]
+            learned = empty_state() | dict(groups=counts, observations=6)
+            return rank(options, candidates, learned)[0]["id"]
         self.assertEqual(preference("direct"), "a")
         self.assertEqual(preference("indirect"), "b")
         self.assertEqual(rank(options, candidates, {})[0]["id"], "a")

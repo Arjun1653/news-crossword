@@ -40,15 +40,22 @@ The private directory also contains `puzzle.json` with the three plays, `trace.j
 
 ### Inspect what the creator can observe
 
-Run `python -m crossword dev` with the development snapshot. The creator selects one board before play. The command writes three private files under `runs/previews/` without updating the creator.
+Run `python -m crossword dev` with the development snapshot. The creator selects one board before play. The command writes four private files under `runs/previews/` without updating the creator.
 
 | File | Contents |
 |---|---|
 | `dev.json` | The puzzle, answer key and three public play records |
+| `dev.accessibility.json` | Pre-play answer types, primary cues, support counts and base estimates for the chosen board |
 | `dev.observations.json` | Reconstructed patterns, crossing sources, retries, streaks and one outcome per reader and word |
 | `dev.trace.json` | Private diagnostics including the solver's candidate lists and confidence |
 
 To check a retry, find its `previous_turn` in the same reader's attempts. Each `new_letters` entry identifies the intervening correct submission and the position it revealed. A word with no attempts has a `null` outcome and contributes no evidence. The learner uses only the creator's own features and the reconstructed observations.
+
+### Check how feedback affects the next choice
+
+Run `python -m unittest discover -s tests -p test_accessibility.py -v` offline. One example holds all eight parent estimates fixed and reverses which cue has more successful attempts. The two fictional boards swap rank without playing either one. Another example checks that a retry counts just once and an unreached clue adds no evidence.
+
+The development preview starts with no previous observations, so each base estimate is 0.5. The [scoring rules](docs/design.md#learning-from-attempted-words) explain how the synthetic rehearsal updates them.
 
 ## Data and experiments
 
