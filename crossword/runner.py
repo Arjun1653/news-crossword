@@ -9,13 +9,15 @@ import re
 from time import perf_counter
 from uuid import uuid4
 
-from .contracts import day
+from . import recovery
+from .contracts import LIMITS, day
+from .creator.crossings import opportunities, project
 from .creator.select import digest, rank
 from .engine import prepare, export
 from .evaluation import compare
 from .freeze import development_only, legacy_only, player_lock
 from .game import play_all, public_board, sessions
-from .learning import RULE, explain, profile, update
+from .learning import RULE, checked_state, explain, profile, update
 from .validation import require, validate_round
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -85,6 +87,20 @@ def _observed_trial(board, pool, puzzle_id, date):
     return evidence, observations
 
 
+def _crossings(board, support, prior, before, winner):
+    plan = opportunities(board, support)
+    rate = recovery.summary(checked_state(before)["retries"])
+    projected = {}
+    for name in LIMITS:
+        bases = {s.id: prior[f"{name}/{s.id}"]["base"] for s in board.slots}
+        projected[name] = project(plan["edges"], bases, rate["coefficient"])
+    predicted = {k: round(sum(row["q"] for row in rows.values()), 6)
+                 for k, rows in projected.items()}
+    require(digest(winner["edges"]) == digest(plan["edges"]) and predicted == winner["predicted"],
+            "selected crossing predictions do not reconcile")
+    return plan | dict(projection=projected, coefficient=rate["coefficient"])
+
+
 def development(config, data, out):
     development_only(config)
     date = config.development
@@ -92,9 +108,12 @@ def development(config, data, out):
     ranking = rank(boards, candidates, {})
     board = boards[ranking[0]["id"]]
     prior = profile({}, board)
+    plan = _crossings(board, stats["support"], prior, {}, ranking[0])
     result, observations = _observed_trial(board, pool, "dev", date)
     write(out / "dev.json", result["puzzle"])
     write(out / "dev.accessibility.json", dict(version=RULE, before=prior))
+    write(out / "dev.crossings.json", dict(version=RULE, plan=plan,
+                                           observed=recovery.measure(board, observations, plan)))
     write(out / "dev.observations.json", [asdict(s) for s in observations])
     write(out / "dev.trace.json", result | dict(search=stats, ranking=ranking))
     return stats | dict(plays=result["puzzle"]["plays"])
@@ -113,8 +132,13 @@ def checkpoint(record, expected, date, before):
     entries = tuple(replace(e, style=style)
                     for e, style in zip(board.entries, content["styles"], strict=True))
     board = replace(board, entries=entries)
-    after, scores, changes = update(before, board, observations)
-    expected_profile = dict(version=RULE, before=profile(before, board), after=profile(after, board))
+    prior = profile(before, board)
+    plan = _crossings(board, content["search"]["support"], prior, before, content["ranking"][0])
+    after, scores, changes, report = update(before, board, observations, plan)
+    require(digest(content.get("crossings")) == digest(dict(plan=plan, observed=report))
+            and digest(log.get("recovery")) == digest(recovery.log_entry(report)),
+            "crossing evidence differs from pre-play rivals or public attempts")
+    expected_profile = dict(version=RULE, before=prior, after=profile(after, board))
     require(digest(content.get("accessibility")) == digest(expected_profile),
             "accessibility estimates differ from creator evidence")
     require(digest(after) == digest(content["after"]) and scores == log["readers"]
@@ -155,12 +179,15 @@ def train(config, data, out, submission):
             board = boards[ranking[0]["id"]]
             selection = explain(ranking, initial)
             prior = profile(counts, board)
+            plan = _crossings(board, stats["support"], prior, counts, ranking[0])
             result, observations = _observed_trial(board, pool, f"round-{i}", date)
-            after, readers, changes = update(counts, board, observations)
+            after, readers, changes, report = update(counts, board, observations, plan)
             log = dict(round=i, date=date, readers=readers, selection=selection,
+                       recovery=recovery.log_entry(report),
                        changes=changes, before=digest(counts), after=digest(after),
                        timestamp=now(), pool_digest=stats["pool_digest"])
             content = result | dict(log=log, search=stats, before=counts, after=after,
+                                   crossings=dict(plan=plan, observed=report),
                                    accessibility=dict(version=RULE, before=prior,
                                                       after=profile(after, board)),
                                    observations=[asdict(s) for s in observations],

@@ -2,16 +2,18 @@
 from copy import deepcopy
 
 from .contracts import LIMITS
-from .creator.features import KEYS, features
+from .creator.features import KEYS, WARNING_PATTERNS, features
 from .observations import Session
+from . import recovery
 
 
-RULE = "accessibility-v1"
+RULE = "accessibility-v2"
 WEIGHT = 4  # provisional parent strength, also the low-support reporting threshold
 
 
 def empty_state():
-    return dict(version=RULE, observations=0, groups={}, types={}, cues={})
+    return dict(version=RULE, observations=0, groups={}, types={}, cues={},
+                retries={key: [0, 0] for key in recovery.GROUPS}, warnings={})
 
 
 def checked_state(counts):
@@ -21,7 +23,7 @@ def checked_state(counts):
     if (not isinstance(counts, dict) or counts.get("version") != RULE
             or counts.keys() != empty_state().keys()):
         raise ValueError("incompatible learning rule")
-    for table, keys in KEYS.items():
+    for table, keys in (KEYS | {"retries": set(recovery.GROUPS)}).items():
         if not isinstance(counts[table], dict) or not counts[table].keys() <= keys:
             raise ValueError("unknown learning category")
         for pair in counts[table].values():
@@ -31,6 +33,15 @@ def checked_state(counts):
     if (type(counts["observations"]) is not int
             or counts["observations"] != sum(map(sum, counts["groups"].values()))):
         raise ValueError("observation total differs from parent counts")
+    if (set(counts["retries"]) != set(recovery.GROUPS)
+            or any(sum(row[i] for row in counts["retries"].values())
+                   > sum(row[i] for row in counts["groups"].values()) for i in (0, 1))):
+        raise ValueError("invalid retry counts")
+    warnings = counts["warnings"]
+    if (not isinstance(warnings, dict) or not warnings.keys() <= WARNING_PATTERNS
+            or any(type(n) is not int or n < 1 for n in warnings.values())
+            or 2 * sum(warnings.values()) > counts["observations"]):
+        raise ValueError("invalid ambiguity counts")
     for table, axis in (("types", 1), ("cues", 0)):
         # Even with unsupported tags, neither projection can invent successes
         # or failures in any headline exposure or interest bucket.
@@ -78,7 +89,7 @@ def profile(counts, board):
             for slot, entry in zip(board.slots, board.entries, strict=True)}
 
 
-def update(before, board, sessions: tuple[Session, ...]):
+def update(before, board, sessions: tuple[Session, ...], plan):
     """Consume the verified final outcome per reader and word, never individual misses."""
     entries = {s.id: e for s, e in zip(board.slots, board.entries, strict=True)}
     if (type(sessions) is not tuple or any(type(s) is not Session for s in sessions)
@@ -113,7 +124,11 @@ def update(before, board, sessions: tuple[Session, ...]):
                             new_counts=after["groups"][key],
                             previous_p=old, new_p=new,
                             effect=f"{direction} parent estimate for matching entries"))
-    return after, readers, changes
+    report = recovery.measure(board, sessions, plan)
+    recovery.accumulate(after, report)
+    report.update(before=recovery.summary(before["retries"]),
+                  after=recovery.summary(after["retries"]))
+    return after, readers, changes, report
 
 
 def explain(records, reference):

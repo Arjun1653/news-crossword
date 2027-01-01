@@ -15,7 +15,11 @@ class Features(NamedTuple):
 
 def kind(entry):
     """The narrower original categories used for layout diversity and rivals."""
-    clue = entry.clue.lower()
+    return _kind(entry.clue)
+
+
+def _kind(clue):
+    clue = clue.lower()
     if "surname" in clue:
         return "surname"
     if "first name" in clue or "given name" in clue:
@@ -25,20 +29,24 @@ def kind(entry):
     return None
 
 
-def answer_type(entry):
-    clue = entry.clue
+def clue_family(clue):
     if clue.startswith(("Film ranked", "Film reviewed", "Word before", "Word after",
                         "Series with", "Film series", "Subtitle of")):
         return "work"
     if re.match(rf"{CAP}(?: who (?:directed|plays|moved)|, (?:star|subject) of )", clue):
         return "surname"
-    if family := kind(entry):
+    if family := _kind(clue):
         return family
     if (clue.startswith(("Winner of", "Host of", "Side ", "Team beaten", "Runner-up",
                          "Destination for", "New manager at", "New coach at", "Company ",
                          "Economy where", "Location of", "Owner of"))
             or re.search(r" winner of the | new club in | targeted by ", clue)):
         return "entity"
+
+
+def answer_type(entry):
+    if family := clue_family(entry.clue):
+        return family
     if entry.answer.lower() in SENSES:
         return "ordinary"
     return None
@@ -73,6 +81,8 @@ _CUES = (
 _MATCH = ("own", "other")
 _EXPOSURE = ("headline", "detail")
 _FAMILY = ("ordinary", "given", "surname", "work", "entity")
+WARNING_PATTERNS = {"/".join(p) for p in product(
+    ("direct", "indirect"), (*_FAMILY, "unknown"), (*dict(_CUES), "unknown"))}
 KEYS = {
     "groups": {"/".join(g) for g in product(_MATCH, _EXPOSURE, ("direct", "indirect"))},
     "types": {"/".join(t) for t in product(_EXPOSURE, _FAMILY)},

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from crossword.contracts import Article, Candidate, LIMITS, Puzzle, Slot
 from crossword.creator.grid import generate
 from crossword.game import play, play_all, sessions
+from crossword.creator.crossings import opportunities
 from crossword.learning import empty_state, estimate, update
 from crossword.observations import Crossing, observe
 from test_grid import fixture
@@ -66,7 +67,7 @@ class Observations(TestCase):
                 self.assertEqual(report.attempts[-1].outcome, outcome)
                 self.assertIs(report.words[0].solved, False)
                 self.assertEqual(report.summary(), dict(solved=3, misses=2, quit=False, unattempted=0))
-                state, _, _ = update({}, comb(), reports)
+                state, _, _, _ = update({}, comb(), reports, opportunities(comb(), []))
                 self.assertEqual(state["groups"]["own/headline/direct"], [3, 1])
                 self.assertEqual(state["groups"]["other/headline/direct"], [6, 2])
                 self.assertEqual(estimate(state["groups"], "own/headline/direct"), .625)
@@ -77,7 +78,7 @@ class Observations(TestCase):
         original = deepcopy(before)
         reports = observe(comb(), plays[::-1])
         self.assertEqual([r.stop for r in reports], ["quit", "exhausted", "exhausted"])
-        state, _, _ = update(before, comb(), reports)
+        state, _, _, _ = update(before, comb(), reports, opportunities(comb(), []))
         self.assertEqual(before, original)
         self.assertEqual(state["groups"]["own/headline/direct"], [1, 3])
         self.assertEqual(estimate(state["groups"], "own/headline/direct"), .375)
@@ -94,7 +95,7 @@ class Observations(TestCase):
             attempts.extend(dict(word=s.id, guess="") for s in others[:limit])
             plays.append(dict(persona=name, attempts=attempts, gave_up=True, words_solved=1))
         reports = observe(board, plays)
-        state, _, changes = update({}, board, reports)
+        state, _, changes, _ = update({}, board, reports, opportunities(board, []))
         self.assertEqual(sum(map(sum, state["groups"].values())), 3 + sum(LIMITS.values()))
         self.assertEqual(state["observations"], 3 + sum(LIMITS.values()))
         for report in reports:
@@ -110,16 +111,23 @@ class Observations(TestCase):
 
     def test_real_solver_retry_replays_offline_without_private_fields(self):
         board = miniature()
-        board = replace(board, slots=(board.slots[0], replace(board.slots[1],
-                                                              clue="Familiar childhood melody")))
+        clue = "Familiar childhood melody"
+        board = replace(board, slots=(board.slots[0], replace(board.slots[1], clue=clue)),
+                        entries=(board.entries[0], replace(board.entries[1], clue=clue)))
+        plan = opportunities(board, [])
         plays, traces = play_all(board, sessions([]))
         original = deepcopy(plays)
         with (patch("builtins.open", side_effect=AssertionError("unexpected file access")),
               patch("crossword.game.play", side_effect=AssertionError("solver invoked"))):
             reports = observe(board, plays)
-            expected = update({}, board, reports)
+            expected = update({}, board, reports, plan)
             traces.clear()
-            self.assertEqual(update({}, board, observe(board, plays)), expected)
+            self.assertEqual(update({}, board, observe(board, plays), plan), expected)
+        state, _, _, measurements = expected
+        self.assertEqual(state["observations"], 6)
+        self.assertEqual(state["retries"]["distinguishing"], [3, 0])
+        self.assertEqual(measurements["after"]["coefficient"], 5/14)
+        self.assertTrue(measurements["warnings"][0]["plausible"])
         self.assertEqual(plays, original)
         for report in reports:
             self.assertEqual([a.guess for a in report.attempts], ["DANCER", "SONG", "SINGER"])
@@ -166,7 +174,7 @@ class Observations(TestCase):
         for bad in (retry(), reports[:-1], reports + reports[:1],
                     (reports[1], *reports[1:]), (duplicate, *reports[1:])):
             with self.assertRaisesRegex(ValueError, "verified session"):
-                update({}, comb(), bad)
+                update({}, comb(), bad, opportunities(comb(), []))
 
     def test_differential_replay_against_referee(self):
         # Scripted legal submissions stress the referee contract, never the player policy.

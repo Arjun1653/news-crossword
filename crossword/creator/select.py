@@ -1,12 +1,13 @@
 """Rank legal boards using only creator-side features and learned counts."""
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import replace
 from hashlib import sha256
 import json
 import re
 from ..contracts import LIMITS, INTERESTS
 from ..learning import accessibility, checked_state
-from .definitions import SENSES
+from ..recovery import summary
+from .crossings import facts, opportunities, project, rivals
 from .clues import CAP, normal, terms
 from .features import features, kind
 
@@ -60,50 +61,16 @@ def variants(boards, candidates):
 
 
 def alternatives(entry, candidates):
-    """Require a matching topic and a shared named cue or a sense-specific rival."""
-    sense = SENSES.get(entry.answer.lower())
-    choices = {w.upper() for w in sense.rivals} if sense else set()
-    # Shared names alone do not make two things interchangeable. Require
-    # the same answer type and length, e.g. two surnames in the same event.
-    family = kind(entry)
-    if family:
-        def cues(c):
-            return set(re.findall(r"\b[A-Z][^\W\d_]{2,}\b", c.clue.partition(" ")[2]))
-        anchors = cues(entry) - {"The", "First", "Film", "Surname", "Given", "Word"}
-        for c in candidates:
-            if (len(c.answer) == len(entry.answer) and c.article.topic == entry.article.topic
-                    and kind(c) == family and anchors.intersection(cues(c))):
-                choices.add(c.answer)
-    return {w for w in choices if len(w) == len(entry.answer)
-            and w != entry.answer and w not in terms(entry.clue)}
-
-
-def links(board, candidates, cache=None):
-    if cache is None:
-        cache = {}
-    cells = defaultdict(list)
-    for i, slot in enumerate(board.slots):
-        for pos, cell in enumerate(slot.cells()):
-            cells[cell].append((i, pos))
-    edges = []
-    for pair in cells.values():
-        if len(pair) != 2:
-            continue
-        for (i, pos), (j, _) in (pair, pair[::-1]):
-            entry = board.entries[i]
-            key = (entry.article.url, entry.answer, entry.clue)
-            if key not in cache:
-                cache[key] = alternatives(entry, candidates)
-            options = cache[key]
-            eliminated = sum(w[pos] != entry.answer[pos] for w in options)
-            edges.append((i, j, eliminated / len(options) if options else 0, len(options)))
-    return edges
+    """Expose the same rival set for the editorial proof."""
+    return set(rivals(entry, facts(candidates)))
 
 
 def rank(boards, candidates, counts):
     records = []
     cache = {}
     current = checked_state(counts)
+    coefficient = summary(current["retries"])["coefficient"]
+    eligible = facts(candidates)
     bases = {}
 
     def score_entry(entry, persona):
@@ -113,17 +80,16 @@ def rank(boards, candidates, counts):
         return bases[key]
 
     for key, board in boards.items():
-        edges = links(board, candidates, cache)
+        edges = opportunities(board, eligible, cache)["edges"]
         predicted = {}
         for persona in LIMITS:
-            base = [score_entry(e, persona) for e in board.entries]
-            help_score = [0.] * len(base)
-            for i, j, value, _ in edges:
-                help_score[i] = max(help_score[i], value * base[j])
-            predicted[persona] = round(sum(p + .25*(1-p)*h for p, h in zip(base, help_score)), 6)
+            base = {s.id: score_entry(e, persona)
+                    for s, e in zip(board.slots, board.entries, strict=True)}
+            scores = project(edges, base, coefficient)
+            predicted[persona] = round(sum(row["q"] for row in scores.values()), 6)
         gaps = [distance(x) for x in predicted.values()]
         coverage = len(set(INTERESTS) & {e.article.topic for e in board.entries})
-        score = (max(gaps), sum(gaps), -coverage, -sum(v for _, _, v, _ in edges),
+        score = (max(gaps), sum(gaps), -coverage, -sum(e["value"] or 0 for e in edges),
                  -len({e.article.url for e in board.entries}), key)
         records.append(dict(id=key, score=score, predicted=predicted, edges=edges))
     return sorted(records, key=lambda rec: rec["score"])

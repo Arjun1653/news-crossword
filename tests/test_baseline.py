@@ -52,7 +52,8 @@ class BaselineTests(TestCase):
         self.assertEqual(len(prior), 24)
         self.assertTrue(all(row["base"] == .5 for row in prior.values()))
         self.assertEqual({p.name for p in out.iterdir()},
-                         {"dev.json", "dev.observations.json", "dev.accessibility.json"})
+                         {"dev.json", "dev.observations.json", "dev.accessibility.json",
+                          "dev.crossings.json"})
 
     def test_one_choice_three_fresh_readers_and_read_only_reproduction(self):
         # No training/evaluation snapshots exist. Even a read would fail.

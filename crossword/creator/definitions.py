@@ -6,6 +6,14 @@ nearby concepts for crossing estimates, never a list of permitted answers.
 from typing import NamedTuple
 
 
+# Broad descriptions that fit more than one occupation. Restrict the
+# comparison to neutral wording. Never use these to make an answer eligible.
+ROLE_RIVALS = {
+    "performer": (("SINGER", "DANCER"), {"stage", "show", "tour", "concert"}),
+    "musician": (("PIANIST", "CELLIST"), {"orchestra", "stage", "tour", "concert"}),
+}
+
+
 class Sense(NamedTuple):
     definition: str
     context: str = ""

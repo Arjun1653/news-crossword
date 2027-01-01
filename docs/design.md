@@ -16,7 +16,7 @@ The search starts on a movable board. Every new entry crosses a placed word and 
 
 Each entry starts with a [base accessibility estimate](#learning-from-attempted-words) for each reader. A crossing's estimated value is the share of plausible alternatives excluded by that letter. The creator uses same-length near synonyms and same-kind names or works with shared context. An empty rival set contributes zero and appears as unavailable in the proof.
 
-For each entry, take the largest product of a crossing’s value and the neighbouring entry’s base estimate. Call this `h`. The adjusted estimate is `b + 0.25 × (1 − b) × h`. Estimates are summed per reader. Rank by the largest reader distance to the 5–6 target, then total distance, coverage, crossing value, source diversity and candidate ID. A stable-ID decision is a tie on all substantive measures. These estimates are predictions and need evaluation against recorded play.
+For each entry, take the largest product of a crossing’s value and the neighbouring entry’s base estimate. Call this `h`. The adjusted estimate is `q = b + a × (1 − b) × h`, with [assistance coefficient](#crossing-assistance-and-recovery) `a` initially 0.25. Only base estimates pass between neighbours. Estimates are summed per reader. Rank by the largest reader distance to the 5–6 target, then total distance, coverage, crossing value, source diversity and candidate ID. A stable-ID decision is a tie on all substantive measures. These estimates are predictions and need evaluation against recorded play.
 
 ## Readers and referee
 
@@ -74,7 +74,7 @@ The learner consumes immutable sessions in canonical reader order. The synthetic
 
 ## Learning from attempted words
 
-The creator tags each candidate before play. The `accessibility-v1` rule reuses each attempted reader–word outcome in three views. Only the parent table determines the observation total. A miss followed by a successful retry contributes one success. An unreached word contributes nothing.
+The creator tags each candidate before play. The `accessibility-v2` rule reuses each attempted reader–word outcome in three views. Only the parent table determines the observation total. A miss followed by a successful retry contributes one success. An unreached word contributes nothing.
 
 | View | Grouping | Estimate |
 |---|---|---|
@@ -91,6 +91,26 @@ The creator recognises its own clue templates. The first supported cue wins in t
 The synthetic runner records the rule version and the selected board’s pre-play and updated estimates in each private checkpoint. Each view includes a key, success and failure counts, estimate and support label. Unsupported and unseen cases are separate. One to three observations are labelled sparse. Replay rebuilds the tags from the clue, answer, headline, topic and saved style, then checks both profiles. The learned tables contain only category counts. Historical flat counts are incompatible.
 
 The settings are provisional. These estimates describe attempts, which depend on the reader reaching a clue. The views overlap and cannot establish the causal effect of a cue. Changing selection in a fictional example establishes that feedback reaches the ranking code. Measuring improvement requires an independent evaluation.
+
+## Crossing assistance and recovery
+
+Before play the creator records both directions of every crossing. The same letter can be useful in one direction and have unknown value in the other. The private report lists the source, target, one-based target position, letter, eliminated rivals and value. The rival set comes from the creator's dictionary and eligible clues of the same topic, answer family and length with a common named cue. Duplicate answers count once. The set stays fixed through the session, including after an unexpected guess.
+
+| What the newly visible letters rule out | Classification | Effect on the retry analysis |
+|---|---|---|
+| At least one original rival | Distinguishing | Updates the assistance coefficient |
+| None of the known rivals | Shared | Contributes to the comparison rate |
+| No known rival to test | Unknown | Tracked separately with zero predicted bonus |
+
+Each letter's value is the fraction of original rivals eliminated. A zero means all rivals share it. A null value means no comparison was possible. When several letters arrive after a miss, take the union of eliminated rivals and count one outcome at the retry. An earlier letter cannot earn credit again. The report also lists letters made available without a retry. Quitting or leaving a slot untouched supplies no retry outcome.
+
+For distinguishing retries across all readers, use `a = 0.5 × (2 + recoveries) / (4 + retries)`. With no retries the observed rate is unavailable and the prior coefficient remains 0.25. Three recoveries from three distinguishing retries yield about 0.357. Three unsuccessful retries yield about 0.143. Shared and unknown cases have their own observed rates. Readers choose what to retry and other clues may help, so these figures measure association with timing.
+
+### Repeated wrong answers
+
+Two distinct readers submitting the same nonblank wrong answer to one slot trigger a review, even if they later recover. A matching dictionary definition, compatible occupation description or matching eligible clue supports a possible competing interpretation. A related sense, shared name or shared event alone is weaker evidence. The review cannot establish what the reader was thinking. Blanks give no competing interpretation.
+
+The creator preserves final solve outcomes. It stores a separate caution count for the wording style, answer family and primary cue, with no ranking bonus. The private checkpoint retains the actual guess and turn references. The improvement log omits guesses and rival lists. The replay checks the crossing plan against the saved creator evidence and reconstructs the retry and warning records from validated public moves. A future wording policy can use cautions to request more identifying context.
 
 ## Earlier learning experiment
 

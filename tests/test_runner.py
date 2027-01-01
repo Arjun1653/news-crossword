@@ -11,6 +11,7 @@ from crossword.contracts import Config, LIMITS, INTERESTS
 from crossword.creator.grid import generate
 from crossword.creator.select import rank, variants
 from crossword.evaluation import summary
+from crossword.creator.crossings import opportunities
 from crossword.learning import empty_state, estimate, update
 from crossword.observations import observe
 from crossword.validation import validate
@@ -52,7 +53,7 @@ class LearningTests(TestCase):
                       if s.id not in (first.id, crossing)]
             plays.append(dict(persona=name, gave_up=True, words_solved=2 if moves else 0,
                               attempts=moves + blanks[:limit]))
-        state, scores, changes = update({}, board, observe(board, plays))
+        state, scores, changes, _ = update({}, board, observe(board, plays), opportunities(board, []))
         self.assertEqual(sum(pair[0] for pair in state["groups"].values()), 2)
         self.assertEqual(sum(pair[1] for pair in state["groups"].values()), sum(LIMITS.values()))
         self.assertEqual(scores["sports_fan"], dict(solved=2, misses=4, quit=True, unattempted=3))

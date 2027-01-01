@@ -40,12 +40,13 @@ The private directory also contains `puzzle.json` with the three plays, `trace.j
 
 ### Inspect what the creator can observe
 
-Run `python -m crossword dev` with the development snapshot. The creator selects one board before play. The command writes four private files under `runs/previews/` without updating the creator.
+Run `python -m crossword dev` with the development snapshot. The creator selects one board before play. The command writes five private files under `runs/previews/` without updating the creator.
 
 | File | Contents |
 |---|---|
 | `dev.json` | The puzzle, answer key and three public play records |
 | `dev.accessibility.json` | Pre-play answer types, primary cues, support counts and base estimates for the chosen board |
+| `dev.crossings.json` | Creator rivals, directed letter values, predicted assistance, visible letters, retries and ambiguity warnings |
 | `dev.observations.json` | Reconstructed patterns, crossing sources, retries, streaks and one outcome per reader and word |
 | `dev.trace.json` | Private diagnostics including the solver's candidate lists and confidence |
 
@@ -56,6 +57,8 @@ To check a retry, find its `previous_turn` in the same reader's attempts. Each `
 Run `python -m unittest discover -s tests -p test_accessibility.py -v` offline. One example holds all eight parent estimates fixed and reverses which cue has more successful attempts. The two fictional boards swap rank without playing either one. Another example checks that a retry counts just once and an unreached clue adds no evidence.
 
 The development preview starts with no previous observations, so each base estimate is 0.5. The [scoring rules](docs/design.md#learning-from-attempted-words) explain how the synthetic rehearsal updates them.
+
+Run `python -m unittest discover -s tests -p test_recovery.py -v` to see how the timing of a new letter changes the evidence. In a fictional example, SINGER and DANCER share their last R. Only SINGER starts with S. The tests also cover a reader quitting with a useful letter available, and two readers independently submitting the same wrong answer.
 
 ## Data and experiments
 

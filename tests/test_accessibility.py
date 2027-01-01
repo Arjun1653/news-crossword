@@ -10,6 +10,7 @@ from unittest.mock import patch
 from crossword import runner
 from crossword.creator.features import Features, features, primary_cue
 from crossword.creator.select import digest, rank
+from crossword.creator.crossings import opportunities
 from crossword.learning import RULE, accessibility, checked_state, empty_state, profile, update
 from crossword.observations import observe
 from test_observations import comb, public, retry
@@ -96,7 +97,7 @@ class Accessibility(TestCase):
             (public([("1A", "SINGER"), ("1D", ""), ("2D", ""), ("3D", "")], 1, True),
              .375, 4.5/7, .5),
         ):
-            learned, _, _ = update({}, board, observe(board, plays))
+            learned, _, _, _ = update({}, board, observe(board, plays), opportunities(board, []))
             self.assertEqual(learned["observations"], 12)
             for table in ("groups", "types", "cues"):
                 self.assertEqual(sum(map(sum, learned[table].values())), 12)
@@ -117,7 +118,7 @@ class Accessibility(TestCase):
         # The sports reader quits before reaching the only tagged entry.
         plays[0].update(attempts=[dict(word=s.id, guess="") for s in board.slots[1:]],
                         gave_up=True, words_solved=0)
-        learned, _, _ = update({}, board, observe(board, plays))
+        learned, _, _, _ = update({}, board, observe(board, plays), opportunities(board, []))
         self.assertEqual(learned["observations"], 11)
         self.assertEqual(learned["types"], {"headline/surname": [2, 0]})
         self.assertEqual(learned["cues"], {"other/person": [2, 0]})

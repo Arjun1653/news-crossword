@@ -10,7 +10,7 @@ def support(entry):
     lines = a.body.splitlines()
     paragraph = next(i for i, line in enumerate(lines, 1) if entry.answer in terms(line))
     headline = entry.evidence == a.title
-    return dict(answer=entry.answer, clue=entry.clue, style=entry.style,
+    return dict(answer=entry.answer, clue=entry.clue, style=entry.style, topic=a.topic,
                 url=a.url, published_at=a.published_at,
                 location="headline" if headline else f"paragraph {lines.index(entry.evidence)+1}",
                 corroboration=paragraph)
