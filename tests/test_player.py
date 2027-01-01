@@ -151,8 +151,21 @@ class BehaviourTests(TestCase):
         self.assertFalse(suggest("Unknown place", "ZEPH.R", ())[1])
         self.assertFalse(suggest("Unknown place", "ZEPHYR", (), ["ZEPHYR"])[1])
 
+    def test_use_discriminating_crossing_before_committing(self):
+        result, trace = play(miniature(), (), "sports_fan")
+        self.assertEqual([e["guess"] for e in trace], ["SONG", "SINGER"])
+        self.assertEqual(trace[0]["strategy"], "seek crossing")
+        self.assertEqual(trace[0]["opportunities"][0]["alternatives"], ["DANCER", "SINGER"])
+        self.assertEqual(trace[0]["confidence_leader"], "1A")
+        self.assertEqual(trace[1]["pattern"], "S.....")
+        self.assertEqual(result["words_solved"], 2)
+
     def test_real_solver_makes_a_mistake_and_corrects_it(self):
+        # The crossing itself is doubtful. With no clear move, the highest
+        # confidence is the tie between two performers.
         p = miniature()
+        second = replace(p.slots[1], clue="Familiar childhood melody")
+        p = replace(p, slots=(p.slots[0], second))
         result, trace = play(p, (), "sports_fan")
         self.assertEqual([e["guess"] for e in trace], ["DANCER", "SONG", "SINGER"])
         self.assertEqual(trace[0]["visible"], public_board(p).grid)

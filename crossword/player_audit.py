@@ -8,7 +8,8 @@ from .contracts import LIMITS
 from .engine import build, export
 from .game import play, sessions
 from .player.reader import FullStory, remember, view
-from .player.solver import THRESHOLD, PASSAGES, suggest
+from .player.solver import PASSAGES, suggest, concepts
+from .player.strategy import THRESHOLD, CLOSE, PENCIL_LIMIT, pencil
 from .player.vocabulary import DEFINITIONS
 from .runner import fingerprint, now, write
 from .validation import require, validate
@@ -42,6 +43,13 @@ def evidence(choice, memory, projected, pattern):
     require(note is not None and word.lower() in note.terms, "word absent from recalled note")
     if choice.get("association"):
         require(choice["association"] in note.pairs, "unsupported name association")
+    if choice.get("role"):
+        triple = (*choice["association"], choice["role"])
+        require(triple in note.participants, "unverified participant")
+    if choice.get("headline_cues"):
+        headline = next(n for n in memory.facts if n.source == source and not n.sentence)
+        require(set(choice["headline_cues"]) <= concepts(headline.terms) | set(headline.tags),
+                "invalid contextual cue")
     return f"headline {source}" if not number else f"article {source}, sentence {number}"
 
 
@@ -59,14 +67,22 @@ def explain_moves(board, pool, memory, trace):
         blocked = solved | rejected.get(key, set())
 
         def probe(knowledge, letters):
-            value, options = suggest(clues[key], letters, knowledge, blocked)
-            return options[0]["word"] if value >= THRESHOLD else ""
+            _, options = suggest(clues[key], letters, knowledge, blocked)
+            return options[0]["word"] if options else ""
 
         require(probe(memory, pattern) == guess, "decision does not replay")
         origins = [evidence(c, memory, projected, pattern) for c in move["candidates"]]
+        tentative = {}
+        for deferred in move["deferred"]:
+            slot = deferred["word"]
+            banned = solved | rejected.get(slot, set())
+            _, options = suggest(clues[slot], deferred["pattern"], memory, banned)
+            require(pencil(options) == deferred["pencil"], "tentative answers do not replay")
+            tentative[slot] = [evidence(c, memory, projected, deferred["pattern"])
+                               for c in options[:len(deferred["pencil"])]]
         without_letters = probe(memory, "." * len(pattern))
         without_body = probe(headlines, pattern)
-        events.append(dict(move, clue=clues[key], origins=origins,
+        events.append(dict(move, clue=clues[key], origins=origins, tentative_origins=tentative,
                            without_letters=without_letters, headlines_only=without_body))
         if move["correct"]:
             solved.add(guess)
@@ -102,15 +118,21 @@ def audit_board(board, pool):
 def render_event(event):
     status = "Correct" if event["correct"] else "Wrong" if event["guess"] else "Blank"
     word = event["guess"] or "—"
+    routes = []
+    for link in event["opportunities"]:
+        options = ", ".join(link["alternatives"])
+        routes.append(f'<p>Could separate {options} at letter {link["position"]} of '
+                      f'{link["target"]}.</p>')
+    plans = [f'{m["word"]} · {", ".join(m["pencil"])}' for m in event["deferred"] if m["pencil"]]
     guesses = []
     for choice, origin in zip(event["candidates"], event["origins"], strict=True):
         cues = ", ".join(choice["cues"]) or "all letters filled"
         guesses.append(f'<li><b>{choice["word"]}</b> · {choice["score"]:.3f} · {origin}'
-                       f'<br><small>{escape(cues)}</small></li>')
+                       f'<br><small>{escape(choice["recall"])} · {escape(cues)}</small></li>')
     return f"""<details><summary><b>{event['word']}</b> &nbsp; {escape(event['clue'])}
     <br><code>{event['pattern']}</code> → <strong>{word}</strong> · {status}
     · streak {event['streak']}</summary>
-    <p>{escape(event['reason'].capitalize())} · confidence {event['confidence']:.3f}
+    <p><b>{escape(event["strategy"].capitalize())}</b> · {escape(event['reason'])} · confidence {event['confidence']:.3f}
     · deferred {len(event['deferred'])}</p>
     <ul>{''.join(guesses) or '<li>No supported candidate</li>'}</ul>
     <p>With letters hidden <b>{event['without_letters'] or 'blank'}</b><br>
@@ -158,7 +180,8 @@ def run(config, data, out):
     locked = fingerprint(config, data, [date])
     manifest = dict(locked, timestamp=now(), selection=search["ranking"][0]["id"],
                     threshold=THRESHOLD, passages=PASSAGES, limits=LIMITS,
-                    method="deterministic recall, no model or sampling",
+                    pencil_gap=CLOSE, pencil_limit=PENCIL_LIMIT,
+                    method="associative recall, tentative crossings and supported risk",
                     limits_of_simulation=["perfect feedback", "bounded notes", "fixed vocabulary",
                                           "one retry", "no human calibration"])
     write(out / "manifest.json", manifest)

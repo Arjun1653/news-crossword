@@ -1,4 +1,6 @@
 """Small in-memory controls for demonstrating what the real solver can see."""
+from dataclasses import replace
+
 from .contracts import Article, Board, LIMITS, Slot, TOPICS
 from .player.reader import remember
 from .player.solver import choose
@@ -42,6 +44,23 @@ def probe():
     return rows, crossing
 
 
+def event_probe():
+    """Keep the event constant and add an explicit scoring fact in the second pass."""
+    slot = Slot("1A", "across", 1, 1, 5, "Surname of the scorer in the Cedar Cup final")
+    board = Board((".....",), (slot,))
+    fixture = Article("Cedar Cup final goes to extra time", "", "", "sports",
+                      "Striker Milo Stone started. Forward Leon Marsh played.")
+    observations = []
+    for action in ("started", "scored"):
+        item = replace(fixture, body=fixture.body.replace("started", action))
+        row = {}
+        for name in LIMITS:
+            move = choose(board, remember([item], name), {})
+            row[name] = [(c["word"], c["recall"]) for c in move["candidates"]]
+        observations.append(row)
+    return observations
+
+
 def show():
     rows, crossing = probe()
     print("FICTIONAL CONTROLS  /  No answer key or training")
@@ -53,3 +72,8 @@ def show():
     print("Pattern    Candidates              Guess")
     for pattern, options, guess in crossing:
         print(f"{pattern:11}{options:24}{guess}")
+    print("\nCedar Cup scorer (5). Same headline and clue, different visible evidence.")
+    for label, report in zip(("Participants only", "Scorer identified"), event_probe()):
+        print(label)
+        for name, candidates in report.items():
+            print(" ", name, ", ".join(f"{w} ({kind})" for w, kind in candidates) or "blank")

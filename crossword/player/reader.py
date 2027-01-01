@@ -26,6 +26,7 @@ class Fact:
     names: tuple[str, ...]
     pairs: tuple[tuple[str, str], ...]
     tags: tuple[str, ...]
+    participants: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,38 @@ def tags(line):
     return tuple(sorted({v.lower().replace("–", "-") for v in values[:4]}))
 
 
+# Only retain a role when the permitted text connects it to a name.
+# A participant can be familiar without the reader remembering who scored.
+ROLES = {
+    "sport": frozenset("striker forward player substitute winger midfielder defender "
+                       "goalkeeper captain bowler batter scorer teammate".split()),
+    "arts": frozenset("actor actress singer director artist musician dancer performer "
+                      "star producer writer".split()),
+    "public": frozenset("minister governor senator mayor president chancellor executive "
+                        "chair candidate".split()),
+}
+ACTIONS = {"scores": "scorer", "scored": "scorer", "netted": "scorer",
+           "directed": "director", "sang": "singer", "starred": "actor"}
+
+
+def participants(line, pairs):
+    """A bounded note of who took part. Never query another story for a name."""
+    if not pairs:
+        return ()
+    words = [fold(m.group()) for m in WORD.finditer(line)]
+    found = set()
+    for i in range(len(words)-1):
+        pair = words[i], words[i+1]
+        if pair not in pairs:
+            continue
+        before = words[i-1] if i else ""
+        if any(before in roles for roles in ROLES.values()):
+            found.add((*pair, before))
+        if i+2 < len(words) and words[i+2] in ACTIONS:
+            found.add((*pair, ACTIONS[words[i+2]]))
+    return tuple(sorted(found))
+
+
 def recall(line, source, index, frequency):
     """Keep unordered salient terms and adjacent capitalised pairs, not raw sentences."""
     names, pairs, words = set(), set(), {}
@@ -105,8 +138,9 @@ def recall(line, source, index, frequency):
     order = sorted(words, key=lambda w: (w not in linked, w not in names,
                                          -frequency[w] if index else 0, words[w]))
     kept = set(order[:capacity])
+    retained = tuple(sorted((a, b) for a, b in pairs if a in kept and b in kept))
     return Fact(source, index, tuple(sorted(kept)), tuple(sorted(names & kept)),
-                tuple(sorted((a, b) for a, b in pairs if a in kept and b in kept)), tags(line))
+                retained, tags(line), participants(line, retained))
 
 
 def read(stories):

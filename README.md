@@ -15,7 +15,7 @@ python -m unittest discover -s tests -v
 python -m crossword probe-player
 ```
 
-The probe needs no news downloads. Watch the real solver respond when a fictional guest's name changes inside one article, then when the name appears in a headline. A second example shows why two different crossing letters can carry different amounts of information.
+The probe needs no news downloads. Watch the real solver respond when a fictional guest's name changes inside one article, then when the name appears in a headline. A second example shows why two different crossing letters can carry different amounts of information. The Cedar Cup example compares recalling two participants with remembering who scored. Only the reader with access to the sports article can retrieve their names.
 
 To try the development board, fetch the dated articles in [the development source list](config/development.sources.json) or supply a local snapshot. The collector needs network access and depends on the publisher still serving readable article pages. Check its failure report and inspect the resulting text before using it. It refuses to overwrite existing snapshots.
 
@@ -34,7 +34,7 @@ The creator command uses only the development snapshot. It produces three local 
 
 ### Inspect the readers
 
-Open `runs/player/review.html` after running `audit-player`. It shows the three readers on the same development puzzle. Expand a move to see the public pattern, the candidate scores and their sources. Each move is also scored with the letters hidden and with only headlines available, holding the earlier feedback fixed. The audit fails if replacing inaccessible text and reversing the pool changes the memory or the decisions.
+Open `runs/player/review.html` after running `audit-player`. It shows the three readers on the same development puzzle. Expand a move to see the confirmed letters, candidate scores, tentative alternatives and their sources. When a crossing may distinguish two answers the replay identifies the position and the competing words. Each move is also scored with the letters hidden and with only headlines available, holding the earlier feedback fixed. The audit fails if replacing inaccessible text and reversing the pool changes the memory or the decisions.
 
 The private directory also contains `puzzle.json` with the three plays, `trace.json` with the evidence and `manifest.json` with the player fingerprint. Keep all of these files private. The audit reads only development news and performs no learning.
 
@@ -56,7 +56,7 @@ Supply more than eight distinct stories for each day, with all three interests r
 
 ## Reproduction
 
-Version 0.3 combines the revised creator and revised player. The original five training days on `main` used different versions of both. Their results apply only to that experiment. Use a new run ID and fresh checkpoints for a revised experiment. Keep evaluation news unseen until that experiment is frozen.
+Version 0.4 adds associative recall, crossing decisions and supported guesses to the revised player. The creator is unchanged from version 0.3. The original five training days on `main` used different versions of both. Their results apply only to that experiment. Use a new run ID and fresh checkpoints for a revised experiment. Keep evaluation news unseen until that experiment is frozen.
 
 Set dates in [the configuration](config/run.json) before training. The collector handles the development date only. Provide five separate training snapshots. Run evaluation only after the three evaluation snapshots are ready and the submission date matches the configuration.
 
