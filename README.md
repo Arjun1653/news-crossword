@@ -52,6 +52,21 @@ Use `round-1` through `round-5` or `final-1` through `final-3`. On the first fin
 
 **Reviewer mode reveals answers.** Use `--lesson` on a training round to follow the logged attempt into the pooled estimates and the next day's search. Compare the two selectors' placement orders, forecasts and the played result. The initial pick is rescored under the same learned estimates. Only the chosen board has observed scores. Overlapping feature counts share evidence, so the comparison cannot isolate the effect of a single guess. Round five ends with its untested expectation.
 
+### What changes if the creator misses one round of feedback?
+
+From the original private run, try building round four without round two. The creator still sees the recorded outcomes from rounds one and three. It uses the same news, seed and placement budget. The command then restores round two in memory and checks the entire search, both rankings, supporting evidence and winner against the original lock.
+
+~~~sh
+python -B omit_lesson.py --run-id adaptive-v2 --puzzle round-4 --omit-round 2
+python -B omit_lesson.py --run-id adaptive-v2 --puzzle final-1 --omit-round 5
+~~~
+
+Choose an earlier training round for any target from `round-2` through `round-5`. To omit round five, use one of `final-1` through `final-3`. These targets require the completed evaluation and use its locked learned generator and selector (D). No command here plays a board or writes to the run.
+
+Read the opening preferences first. Then check whether the original winner survived in the new pool. If it disappeared, the change started during construction. The margin shows the first criterion separating each winner from its own runner-up. Margins on different criteria have different units. Equal winners are valid. These comparisons measure sensitivity to saved feedback. Later plays stay fixed, so the comparison cannot tell us what readers would have done on the alternative boards.
+
+**Keep the output private.** It reveals answers. Add `--json` for the full counts, fact estimates, ordered candidate IDs, membership differences, winning grids, clues and verification digests. Without the private run, exercise the same workflow on fictional reports with `python -B -m unittest discover -s tests -p test_omit_lesson.py -v`.
+
 ### Run the development puzzle
 
 To try the development board, fetch the dated articles in [the development source list](config/development.sources.json) or supply a local snapshot. The collector needs network access and depends on the publisher still serving readable article pages. Check its failure report and inspect the resulting text before using it. It refuses to overwrite existing snapshots.

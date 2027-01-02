@@ -6,6 +6,7 @@
 !/lock_evaluation.py
 !/score_evaluation.py
 !/replay.py
+!/omit_lesson.py
 !/pyproject.toml
 !/config/
 !/config/run.json
