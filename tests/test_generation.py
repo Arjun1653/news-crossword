@@ -14,7 +14,7 @@ from crossword.creator.generation import Guidance, allocation, construct, layout
 from crossword.creator.grid import fact_bank, positions, reconstruct
 from crossword.creator.select import digest, rank
 from crossword.engine import build, prepare
-from crossword.learning import empty_state, update
+from crossword.learning import contributions, empty_state, update
 from crossword.observations import observe
 from test_accessibility import with_clues
 from test_grid import fixture
@@ -30,13 +30,19 @@ def bank():
     return [replace(e, clue=label(i)) for i, e in enumerate(fixture())]
 
 
-def history(reverse=False):
+def feedback(reverse=False):
     # Same number of successes, misses, readers and words. Only the successful
     # category changes. Avoid a new crossing after the last unsuccessful move.
     board = with_clues(comb(), [label(0), label(2), label(1), label(3)])
     moves = ([("2D", "NEST"), ("3D", "ROAD"), ("1D", ""), ("1A", "")] if reverse else
              [("1A", "SINGER"), ("1D", "SONG"), ("2D", ""), ("3D", "")])
-    return update({}, board, observe(board, public(moves, 2)), opportunities(board, []))[0]
+    sessions = observe(board, public(moves, 2))
+    state, _, _, report = update({}, board, sessions, opportunities(board, []))
+    return state, contributions(1, board, sessions, report)
+
+
+def history(reverse=False):
+    return feedback(reverse)[0]
 
 
 class Generation(TestCase):
@@ -46,7 +52,7 @@ class Generation(TestCase):
         original = deepcopy(positive)
         with (patch("crossword.game.play", side_effect=AssertionError("played")),
               patch("crossword.creator.select.rank", side_effect=AssertionError("ranked")),
-              patch("crossword.engine.rank", side_effect=AssertionError("ranked"))):
+              patch("crossword.creator.decision.rank", side_effect=AssertionError("ranked"))):
             a, sa = construct(bank(), 1703, 120, positive)
             b, sb = construct(bank(), 1703, 120, reversed_state)
             self.assertEqual((a, sa), construct(bank()[::-1], 1703, 120, positive))
@@ -208,16 +214,19 @@ class Generation(TestCase):
             forged["content"]["styles"][0] = "indirect"
             forged["digest"] = digest(forged["content"])
             with self.assertRaisesRegex(ValueError, "selected wording"):
-                runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg)
+                runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg,
+                                  history=first["contributions"])
             forged = deepcopy(second)
             altered = forged["content"]["search"]["generation"]
             altered["arms"]["guided"]["routes"][0]["sports_fan"]["base"] = -1
             forged["content"]["log"]["generation_digest"] = digest(altered)
             forged["digest"] = digest(forged["content"])
             with self.assertRaisesRegex(ValueError, "placement route"):
-                runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg)
+                runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg,
+                                  history=first["contributions"])
             g["arms"]["guided"]["unused"] += 1
             content["log"]["generation_digest"] = digest(g)
             second["digest"] = digest(content)
             with self.assertRaisesRegex(ValueError, "budget mismatch"):
-                runner.checkpoint(second, 2, cfg.training[1], first["after"], cfg)
+                runner.checkpoint(second, 2, cfg.training[1], first["after"], cfg,
+                                  history=first["contributions"])

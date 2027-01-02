@@ -60,6 +60,27 @@ Each entry starts with a [base accessibility estimate](#learning-from-attempted-
 
 For each entry, take the largest product of a crossing’s value and the neighbouring entry’s base estimate. Call this `h`. The adjusted estimate is `q = b + a × (1 − b) × h`, with [assistance coefficient](#crossing-assistance-and-recovery) `a` initially 0.25. Only base estimates pass between neighbours. Estimates are summed per reader. Rank by the largest reader distance to the 5–6 target, then total distance, coverage, crossing value, source diversity and candidate ID. A stable-ID decision is a tie on all substantive measures. These estimates are predictions and need evaluation against recorded play.
 
+### Comparing two selectors
+
+`prepare` constructs one pool with its own generation state. `compare_selectors` scores that pool from empty counts and again from the supplied selection state. Both passes use the same eligible facts, including alternatives for the crossing calculation. Repeating the comparison on a separately generated pool will allow the effect of selection to be checked under either generator.
+
+For each reader, sum the eight adjusted estimates with `math.fsum`. Measure how far the sum falls below five or exceeds six, with a zero gap inside the band. For example, forecasts of 4.5, 6.5 and 5 have a worst gap of 0.5 and a total gap of 1. They beat 4.49, 5 and 6 even though the latter total gap is only 0.51. The largest gap takes priority. Round the worst and total gaps to 12 decimal places only after computing them from full forecasts. This matches the precision used during construction.
+
+If both gaps tie, prefer more represented interests, then a larger sum of directed letter values, then more distinct article URLs. The first and last of these often coincide across the pool because of editorial and construction requirements. The crossing sum measures available information, while the reader forecast credits only the best incoming opportunity per word. If every component ties, use ascending candidate ID. The first differing component decides the result.
+
+| Selection field | How to read it |
+|---|---|
+| `initial` and `current` | Each gives the count-state digest, assistance coefficient, winner, runner-up, margin and IDs tied for first before the ID rule. |
+| `margin.advantage` | A positive value favours the winner. A negative value records a trade-off on a later criterion. Never add these components. |
+| `margin.distance_reduction` | Other board's gap minus the winner's gap for each reader under this selector. |
+| `original_choice_rescored` | Where the initial winner ranks under current evidence, including revised forecasts and gaps. |
+| `margin_over_original` | Compares the two choices under current evidence only. Null if the choice stayed the same. |
+| `status` | Changed, unchanged, or a single option. One board supplies no evidence of preference and has no runner-up or margin. |
+
+In a fictional training run, `selections/<round>.json` commits the decision and digests of the search and comparison before the first reader session. Only the chosen board is played. An interrupted round must reproduce that commitment before playing. A completed checkpoint retains both full rankings. Replay rebuilds each layout from saved placements, restores the direct clue or verified one-slot edit, checks the editorial pool and recalculates both rankings. It compares the complete decision, the played board, the masked board and the pre-play commitment. This detects inconsistent records in a trusted workspace. It cannot authenticate files against someone replacing the entire history.
+
+With prior counts, inspect `content.evidence.effects` in a round checkpoint. Each winning board has one row per reader and slot, including the parent, type and cue estimates, strongest crossing sources, both adjusted scores and their difference. Sum those differences for one reader to recover the change in that board's forecast. To inspect a group, match its key to the same field in `prior_attempts`. Follow the round, reader, word and one-based turns back to the earlier public plays. A retry still contributes one final outcome. Distinguishing retries also inform the pooled coefficient. Standalone comparisons with counts alone leave attempt references null. The references document inputs and cannot establish a causal effect. No outcome is inferred for an unplayed option.
+
 ## Readers and referee
 
 All readers see the same wider daily pool of headlines. Each also gets complete reporting for one interest. The quit limits are three consecutive misses for sports, four for entertainment and six for current affairs. No reader gets the body of an `other` story.

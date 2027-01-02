@@ -1,5 +1,5 @@
 """Run five atomic training rounds and a separate, read-only evaluation."""
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from datetime import datetime, timezone, timedelta
 from hashlib import sha256
 import json
@@ -13,12 +13,13 @@ from . import recovery
 from .contracts import LIMITS, day
 from .creator.crossings import opportunities, project, routes
 from .creator.generation import allocation, verify_search
-from .creator.select import digest, rank
+from .creator.select import candidate_id, digest, totals
+from .creator.decision import compare_selectors
 from .engine import prepare, export
 from .evaluation import compare
 from .freeze import development_only, legacy_only, player_lock
 from .game import play_all, public_board, sessions
-from .learning import RULE, checked_state, explain, profile, update
+from .learning import RULE, checked_state, contributions, profile, update
 from .validation import require, validate_round
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -43,7 +44,7 @@ def read(path):
 
 def lock(path, obj):
     if path.exists():
-        require(read(path) == obj, f"Locked inputs changed at {path}. Use a new run")
+        require(digest(read(path)) == digest(obj), f"Locked inputs changed at {path}. Use a new run")
     else:
         write(path, obj)
 
@@ -95,8 +96,7 @@ def _crossings(board, support, prior, before, winner):
     for name in LIMITS:
         bases = {s.id: prior[f"{name}/{s.id}"]["base"] for s in board.slots}
         projected[name] = project(plan["edges"], bases, rate["coefficient"])
-    predicted = {k: round(sum(row["q"] for row in rows.values()), 6)
-                 for k, rows in projected.items()}
+    predicted = totals(projected)
     require(digest(winner["edges"]) == digest(plan["edges"]) and predicted == winner["predicted"],
             "selected crossing predictions do not reconcile")
     return plan | dict(projection=projected, coefficient=rate["coefficient"],
@@ -107,7 +107,8 @@ def development(config, data, out):
     development_only(config)
     date = config.development
     pool, candidates, boards, stats = prepare(config, date, data)
-    ranking = rank(boards, candidates, {})
+    comparison = compare_selectors(boards, candidates, {})
+    ranking = comparison["ranking"]
     board = boards[ranking[0]["id"]]
     prior = profile({}, board)
     plan = _crossings(board, stats["support"], prior, {}, ranking[0])
@@ -117,11 +118,16 @@ def development(config, data, out):
     write(out / "dev.crossings.json", dict(version=RULE, plan=plan,
                                            observed=recovery.measure(board, observations, plan)))
     write(out / "dev.observations.json", [asdict(s) for s in observations])
-    write(out / "dev.trace.json", result | dict(search=stats, ranking=ranking))
+    write(out / "dev.trace.json", result | dict(search=stats) | comparison)
     return stats | dict(plays=result["puzzle"]["plays"])
 
 
-def checkpoint(record, expected, date, before, config=None):
+def _commitment(number, date, search, comparison):
+    return dict(round=number, date=date, search_digest=digest(search),
+                comparison_digest=digest(comparison), selection=comparison["selection"])
+
+
+def checkpoint(record, expected, date, before, config=None, *, history=(), commitment=None):
     require(record["digest"] == digest(record["content"]), "damaged checkpoint")
     content = record["content"]
     log = content["log"]
@@ -129,28 +135,41 @@ def checkpoint(record, expected, date, before, config=None):
             and content["before"] == before and content["puzzle"]["news_date"] == date,
             "checkpoint sequence mismatch")
     search = content["search"]
-    ids = [row["id"] for row in content["ranking"]]
-    verify_search(search, before, ids, config)
+    try:
+        ids = [row["id"] for row in content["ranking"]]
+        boards, candidates = verify_search(search, before, ids, config)
+        comparison = compare_selectors(boards, candidates, before, history=history)
+        require(all(digest(content.get(key)) == digest(comparison[key])
+                    for key in ("ranking", "initial_ranking", "evidence"))
+                and digest(log.get("selection")) == digest(comparison["selection"]),
+                "selection evidence differs from reconstructed rankings")
+        if commitment is not None:
+            require(digest(commitment) == digest(_commitment(expected, date, search, comparison)),
+                    "pre-play selection lock mismatch")
+    except (KeyError, TypeError, IndexError, AttributeError) as error:
+        raise ValueError("incomplete selection evidence") from error
     require(log["generation_digest"] == digest(search["generation"])
-            and log["pool_digest"] == search["pool_digest"]
-            and sorted(ids) == sorted(row["id"] for row in content["initial_ranking"]),
-            "inconsistent generation trace or selector pool")
+            and log["pool_digest"] == search["pool_digest"], "inconsistent generation trace")
     board, observations = validate_round(content["puzzle"])
     require(digest(content.get("observations")) == digest([asdict(s) for s in observations]),
             "recorded observations differ from public attempts")
-    entries = tuple(replace(e, style=style)
-                    for e, style in zip(board.entries, content["styles"], strict=True))
-    board = replace(board, entries=entries)
-    winner = digest([board.grid, [(e.article.url, e.clue) for e in entries]])
-    supported = {(s["url"], s["answer"], s["clue"], s["style"]) for s in search["support"]}
-    require(winner == ids[0] and all((e.article.url, e.answer, e.clue, e.style) in supported
-                                     for e in entries), "selected wording differs from creator evidence")
+    winner = comparison["selection"]["selected"]
+    require(candidate_id(board) == winner, "played board differs from selection")
+    board = boards[winner]
+    require([e.style for e in board.entries] == content.get("styles")
+            and export(board, f"round-{expected}", date, content["puzzle"]["plays"]) == content["puzzle"],
+            "selected wording differs from creator evidence")
+    require(digest(content.get("masked")) == digest(asdict(board.masked())),
+            "masked board differs from selection")
     prior = profile(before, board)
     plan = _crossings(board, content["search"]["support"], prior, before, content["ranking"][0])
     after, scores, changes, report = update(before, board, observations, plan)
     require(digest(content.get("crossings")) == digest(dict(plan=plan, observed=report))
             and digest(log.get("recovery")) == digest(recovery.log_entry(report)),
             "crossing evidence differs from pre-play rivals or public attempts")
+    require(digest(content.get("contributions")) ==
+            digest(contributions(expected, board, observations, report)),
+            "selection inputs differ from public attempts")
     expected_profile = dict(version=RULE, before=prior, after=profile(after, board))
     require(digest(content.get("accessibility")) == digest(expected_profile),
             "accessibility estimates differ from creator evidence")
@@ -174,6 +193,17 @@ def legacy_run(config, out, submission):
                 "directory belongs to another run. Use a fresh ID")
 
 
+def _resume(path, i, date, counts, config, history):
+    locked = path.parent.parent / "selections" / path.name
+    require(locked.is_file() and not locked.is_symlink(), "missing pre-play selection lock")
+    record = read(path)
+    commitment = read(locked)
+    require(isinstance(commitment, dict), "invalid pre-play selection lock")
+    result = checkpoint(record, i, date, counts, config, history=history, commitment=commitment)
+    history.extend(record["content"]["contributions"])
+    return result
+
+
 def train(config, data, out, submission):
     legacy_run(config, out, submission)
     manifest = fingerprint(config, data, config.training)
@@ -181,16 +211,18 @@ def train(config, data, out, submission):
     path = out / "manifest.json"
     manifest["started"] = read(path)["started"] if path.exists() else now()
     lock(path, manifest)
-    counts, logs = {}, []
+    counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
         path = out / "rounds" / f"{i}.json"
         if not path.exists():
             start = perf_counter()
             pool, candidates, boards, stats = prepare(config, date, data, generation_state=counts)
-            initial = rank(boards, candidates, {})
-            ranking = rank(boards, candidates, counts) if counts else initial
-            board = boards[ranking[0]["id"]]
-            selection = explain(ranking, initial)
+            comparison = compare_selectors(boards, candidates, counts, history=history)
+            selection = comparison["selection"]
+            board = boards[selection["selected"]]
+            ranking = comparison["ranking"]
+            commitment = _commitment(i, date, stats, comparison)
+            lock(out / "selections" / path.name, commitment)
             prior = profile(counts, board)
             plan = _crossings(board, stats["support"], prior, counts, ranking[0])
             result, observations = _observed_trial(board, pool, f"round-{i}", date)
@@ -205,13 +237,15 @@ def train(config, data, out, submission):
                                    accessibility=dict(version=RULE, before=prior,
                                                       after=profile(after, board)),
                                    observations=[asdict(s) for s in observations],
-                                   ranking=ranking, initial_ranking=initial,
+                                   contributions=contributions(i, board, observations, report),
+                                   ranking=ranking, initial_ranking=comparison["initial_ranking"],
+                                   evidence=comparison["evidence"],
                                    styles=[e.style for e in board.entries],
                                    elapsed_seconds=round(perf_counter()-start, 4))
             record = dict(content=content, digest=digest(content))
-            checkpoint(record, i, date, counts, config)
+            checkpoint(record, i, date, counts, config, history=history, commitment=commitment)
             write(path, record)
-        counts, log = checkpoint(read(path), i, date, counts, config)
+        counts, log = _resume(path, i, date, counts, config, history)
         logs.append(log)
     lock(out / "frozen.json", dict(initial={}, learned=counts, manifest=digest(manifest)))
     write(out / "improvement.jsonl", logs, lines=True)
@@ -228,9 +262,9 @@ def evaluate(config, data, out, submission, submission_date):
     require(manifest == dict(current, kind="paired-v1", started=manifest["started"]),
             "training inputs changed")
     frozen = read(out / "frozen.json")
-    counts, logs = {}, []
+    counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
-        counts, log = checkpoint(read(out / "rounds" / f"{i}.json"), i, date, counts, config)
+        counts, log = _resume(out / "rounds" / f"{i}.json", i, date, counts, config, history)
         logs.append(log)
     require(frozen == dict(initial={}, learned=counts, manifest=digest(manifest)), "state mismatch")
     # Require all snapshots and lock all three pairs before measuring a single score.
@@ -238,10 +272,11 @@ def evaluate(config, data, out, submission, submission_date):
     selected = []
     for i, date in enumerate(config.evaluation, 1):
         pool, candidates, boards, stats = prepare(config, date, data)
-        ranks = {v: rank(boards, candidates, frozen[v]) for v in ("initial", "learned")}
+        decision = compare_selectors(boards, candidates, frozen["learned"], history=history)
+        ranks = {"initial": decision["initial_ranking"], "learned": decision["ranking"]}
         ids = {v: records[0]["id"] for v, records in ranks.items()}
         lock(out / "choices" / f"{i}.json", json.loads(json.dumps(
-            dict(date=date, ids=ids, search=stats, ranks=ranks))))
+            dict(date=date, ids=ids, search=stats, ranks=ranks, selection=decision["selection"]))))
         selected.append((date, pool, {v: boards[k] for v, k in ids.items()}))
     pairs, finals = [], []
     for i, (date, pool, options) in enumerate(selected, 1):

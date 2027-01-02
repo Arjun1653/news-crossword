@@ -131,17 +131,11 @@ def update(before, board, sessions: tuple[Session, ...], plan):
     return after, readers, changes, report
 
 
-def explain(records, reference):
-    winner, old = records[0], reference[0]
-    runner = records[1] if len(records) > 1 else None
-    reason = "only legal option"
-    if runner:
-        fields = ["worst reader distance", "total distance", "interest coverage",
-                  "informative crossings", "source diversity", "stable ID"]
-        reason = next(f for f, a, b in zip(fields, winner["score"], runner["score"])
-                      if a != b)
-    return dict(selected=winner["id"], initial_choice=old["id"],
-                changed=winner["id"] != old["id"], reason=reason,
-                prediction=winner["predicted"], initial_prediction=old["predicted"],
-                runner_up=runner["id"] if runner else None,
-                original_choice_rescored=next(r["score"] for r in records if r["id"] == old["id"]))
+def contributions(number, board, sessions, report):
+    """Index only attempted words. Turn references resolve to public plays in earlier rounds."""
+    retries = {(r["reader"], r["word"]): r["category"] for r in report["retries"]}
+    return [dict(round=number, reader=s.persona, word=w.word, turns=list(w.turns),
+                 success=w.solved, retry=retries.get((s.persona, w.word)),
+                 **features(e, s.persona)._asdict())
+            for s in sessions for w, e in zip(s.words, board.entries, strict=True)
+            if w.solved is not None]

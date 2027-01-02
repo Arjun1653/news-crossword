@@ -6,9 +6,9 @@ from ..learning import accessibility, checked_state
 from ..recovery import summary
 from .crossings import facts, letter_value, opportunities, project, rivals, routes
 from .features import answer_type, features
-from .grid import fact_bank, place, replay_layout, verify_steps
-from .select import digest, distance, layout_id, variants
-from .wording import verify_rendering
+from .grid import fact_bank, place, reconstruct, replay_layout, verify_steps
+from .select import breadth, candidate_id, digest, distance, layout_id, variants
+from .wording import conflict, verify_rendering
 
 
 LAYOUT_LIMIT = 72
@@ -176,7 +176,7 @@ def _replay_entries(trace, support):
         s = direct.get((fact["url"], fact["answer"]))
         if not s or s["topic"] != fact["topic"]:
             raise ValueError("missing placement evidence")
-        article = Article("", s["url"], s["published_at"], s["topic"], "")
+        article = Article(s["title"], s["url"], s["published_at"], s["topic"], "")
         entry = Candidate(s["answer"], s["clue"], "direct", article, "")
         options = rivals(entry, support)
         if values != [letter_value(options, j, c)[1] for j, c in enumerate(entry.answer)]:
@@ -201,6 +201,7 @@ def verify_search(search, counts, candidate_ids, config=None):
     if "support" in search:
         entries, bases = _replay_entries(trace, search["support"])
     used = produced = 0
+    layouts = {}
     ids = set()
     for name, settings in allocation(seed, budget).items():
         arm = trace["arms"][name]
@@ -208,6 +209,7 @@ def verify_search(search, counts, candidate_ids, config=None):
         if "support" in search:
             for path, key, plan in zip(moves, arm["layout_ids"], arm["routes"], strict=True):
                 board = replay_layout(path, entries)
+                layouts[key] = board
                 expected = layout_routes(board, search["support"], bases, coefficient, name == "neutral")
                 if layout_id(board) != key or expected != plan:
                     raise ValueError("placement route differs from saved layout")
@@ -227,3 +229,48 @@ def verify_search(search, counts, candidate_ids, config=None):
             and search["pool_digest"] == digest(sorted(kept))):
         raise ValueError("generation pool does not reconcile")
     verify_rendering(rendered, ids, set(trace["arms"]["neutral"]["layout_ids"]), kept)
+    if "support" in search:
+        return _replay_pool(layouts, rendered, kept, search["support"])
+
+
+def _replay_pool(layouts, rendered, kept, support):
+    """Rebuild every rendered variant from its layout and optional one-slot deletion."""
+    candidates = [Candidate(s["answer"], s["clue"], s["style"],
+                            Article(s["title"], s["url"], s["published_at"], s["topic"], ""), "")
+                  for s in support]
+    edits = {(e.article.url, e.answer, e.clue): e for e in candidates if e.style == "indirect"}
+    options = {}
+    for key, board in layouts.items():
+        plan = rendered["decisions"][key]
+        if conflict(board.entries):
+            if "rejected" not in plan:
+                raise ValueError("unsafe rendered layout")
+            continue
+        if "rejected" in plan:
+            raise ValueError("missing rendered layout")
+        for row in (plan["parent"], *plan["edits"]):
+            if "skipped" in row:
+                continue
+            variant = board
+            if row is not plan["parent"]:
+                pair = rendered["pairs"][row["pair"]]
+                i = row["slot_index"]
+                if type(i) is not int or not 0 <= i < WORDS:
+                    raise ValueError("invalid edited slot")
+                old = board.entries[i]
+                new = edits.get((old.article.url, old.answer, pair["indirect"]))
+                if (not new or new.article != old.article or row["slot"] != board.slots[i].id
+                        or (pair["url"], pair["answer"], pair["direct"]) !=
+                        (old.article.url, old.answer, old.clue)):
+                    raise ValueError("unverified rendered wording")
+                variant = reconstruct(board.grid, board.entries[:i] + (new,) + board.entries[i+1:])
+                if conflict(variant.entries):
+                    raise ValueError("unsafe rendered edit")
+            if row["candidate"] != candidate_id(variant):
+                raise ValueError("rendered candidate ID mismatch")
+            options[row["candidate"]] = variant
+    best = max(map(breadth, options.values()))
+    boards = {k: b for k, b in options.items() if breadth(b) == best}
+    if {k: layout_id(b) for k, b in boards.items()} != kept:
+        raise ValueError("editorial pool differs from saved candidates")
+    return boards, candidates

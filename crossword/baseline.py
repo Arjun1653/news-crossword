@@ -56,7 +56,9 @@ def run(config, data, root, run_id):
                   candidates=search["candidates"], placements=search["placements"],
                   predicted=search["ranking"][0]["predicted"])
     if prior:
-        require(prior.get("choice") == choice, "baseline selection changed")
+        require(prior.get("choice") == choice
+                and digest(prior.get("selection")) == digest(search["selection"]),
+                "baseline selection changed")
     plan = runner._crossings(board, search["support"], profile({}, board), {}, search["ranking"][0])
     result = runner.trial(board, pool, "player-development", date)
     plays = result["puzzle"]["plays"]
@@ -72,7 +74,8 @@ def run(config, data, root, run_id):
     files = {"puzzle.json": result["puzzle"], "masked.json": result["masked"],
              "trace.json": result["traces"]}
     manifest = dict(kind="development-baseline", run_id=run_id, inputs=inputs, choice=choice,
-                    initial_state={}, plays_digest=digest(plays), hidden_swaps=controls,
+                    initial_state={}, selection=search["selection"],
+                    plays_digest=digest(plays), hidden_swaps=controls,
                     routes=dict(planned=plan["routes"], observed=observed["routes"]),
                     artifacts={name: digest(obj) for name, obj in files.items()})
     if prior:

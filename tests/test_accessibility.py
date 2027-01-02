@@ -142,7 +142,7 @@ class Accessibility(TestCase):
             original = deepcopy(counts)
             result = rank(variants, [], counts)
             self.assertEqual(result[0]["id"], winner)
-            self.assertEqual(result[0]["predicted"]["sports_fan"], 2.083333)
+            self.assertAlmostEqual(result[0]["predicted"]["sports_fan"], 25/12, places=14)
             self.assertEqual(counts, original)
 
     def test_version_and_impossible_counts_rejected(self):

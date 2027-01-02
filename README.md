@@ -74,6 +74,19 @@ The development preview starts with no previous observations, so each base estim
 
 Run `python -m unittest discover -s tests -p test_recovery.py -v` to see how the timing of a new letter changes the evidence. In a fictional example, SINGER and DANCER share their last R. Only SINGER starts with S. The tests also cover a reader quitting with a useful letter available, and two readers independently submitting the same wrong answer.
 
+### Compare two selectors without playing the alternatives
+
+Run `python -m unittest discover -s tests -p test_selection.py -v`. In the two-layout example each fictional reader solves two words and leaves two blanks. Switch which clue categories succeeded, keeping the same totals and the same two boards. Watch for the change in the worst reader's predicted distance from 5–6.
+
+| Earlier successes | Layout with APPLE | Layout with GARDEN | Selected layout |
+|---|---:|---:|---|
+| Event clues | 0.117 | 0.154 | APPLE |
+| Surname clues | 1.707 | 1.623 | GARDEN |
+
+These are predicted distances. Smaller is better. Neither layout is played in this test. A separate test keeps all eight words and clues fixed and changes only the fictional retry counts.
+
+For a development example, run `python -m crossword create`. The private HTML proof shows the predicted scores and what settled the choice. Open `selection` in the accompanying JSON for the two winners, runners-up, margins and all tied leaders. Both selectors start empty in this preview. See [how to read a comparison](docs/design.md#comparing-two-selectors) for the evidence available after earlier rounds.
+
 ## Data and experiments
 
 Put one UTF-8 JSON array per date in `data/YYYY-MM-DD.json`. Each item needs exactly five string fields.

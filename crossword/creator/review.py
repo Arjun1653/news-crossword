@@ -6,9 +6,10 @@ from html import escape
 import json
 from time import perf_counter
 
+from ..contracts import LIMITS
 from ..engine import prepare, support
-from .select import alternatives, rank
-from ..learning import explain
+from .select import alternatives
+from .decision import compare_selectors
 
 
 CSS = """
@@ -103,7 +104,20 @@ def render(board, candidates, stats, date, decision=None):
     mix = " · ".join(f"{n} {k.replace('_',' ')}" for k, n in sorted(counts.items()))
     reason = ""
     if decision:
-        reason = f'<p class="note">Selection decided by {escape(decision["reason"])}.</p>'
+        current = decision["current"]
+        forecasts = current["winner"]["predicted"]
+        numbers = " / ".join(f"{forecasts[p]:.3f}" for p in LIMITS)
+        margin = current["margin"]
+        if not margin:
+            text = "Only one option passed the editorial checks."
+        elif margin["tied"]:
+            text = (f'{len(current["tied_leaders"])} boards tied for first. '
+                    'The smallest stable ID decided the choice.')
+        else:
+            amount = margin["advantage"][margin["criterion"]]
+            text = f'The winner leads by {amount:.6g} on {decision["reason"]}.'
+        reason = (f'<p class="note"><b>Predicted solves</b> for sports, entertainment '
+                  f'and current affairs<br>{numbers}</p><p>{escape(text)}</p>')
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="no-referrer">
@@ -125,10 +139,11 @@ def review(config, root, out):
     start = perf_counter()
     date = config.development
     _, candidates, boards, stats = prepare(config, date, root)
-    ranking = rank(boards, candidates, {})
+    comparison = compare_selectors(boards, candidates, {})
+    ranking = comparison["ranking"]
     chosen = ranking[0]["id"]
     board = boards[chosen]
-    decision = explain(ranking, ranking)
+    decision = comparison["selection"]
     report = render(board, candidates, stats, date, decision)
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{date}.html"

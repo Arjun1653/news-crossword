@@ -1,6 +1,6 @@
 from .creator.clues import extract, location, terms
 from .creator.generation import construct
-from .creator.select import rank
+from .creator.decision import compare_selectors
 from .news import load_pool
 
 
@@ -10,7 +10,7 @@ def support(entry):
     lines = a.body.splitlines()
     paragraph = next(i for i, line in enumerate(lines, 1) if entry.answer in terms(line))
     return dict(answer=entry.answer, clue=entry.clue, style=entry.style, topic=a.topic,
-                url=a.url, published_at=a.published_at,
+                url=a.url, title=a.title, published_at=a.published_at,
                 location=location(a, entry.evidence),
                 corroboration=paragraph)
 
@@ -35,9 +35,8 @@ def prepare(config, date, root, *, generation_state=None):
 
 def build(config, date, root, counts, *, generation_state=None):
     pool, candidates, boards, evidence = prepare(config, date, root, generation_state=generation_state)
-    records = rank(boards, candidates, counts)
-    evidence["ranking"] = records
-    return boards[records[0]["id"]], pool, evidence
+    comparison = compare_selectors(boards, candidates, counts)
+    return boards[comparison["selection"]["selected"]], pool, evidence | comparison
 
 
 def export(board, puzzle_id, date, plays):
