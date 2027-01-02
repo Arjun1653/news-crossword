@@ -215,7 +215,8 @@ class Generation(TestCase):
             forged["digest"] = digest(forged["content"])
             with self.assertRaisesRegex(ValueError, "selected wording"):
                 runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg,
-                                  history=first["contributions"])
+                                  history=first["contributions"],
+                                  previous=first["log"]["explanation"]["expectation"])
             forged = deepcopy(second)
             altered = forged["content"]["search"]["generation"]
             altered["arms"]["guided"]["routes"][0]["sports_fan"]["base"] = -1
@@ -223,10 +224,12 @@ class Generation(TestCase):
             forged["digest"] = digest(forged["content"])
             with self.assertRaisesRegex(ValueError, "placement route"):
                 runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg,
-                                  history=first["contributions"])
+                                  history=first["contributions"],
+                                  previous=first["log"]["explanation"]["expectation"])
             g["arms"]["guided"]["unused"] += 1
             content["log"]["generation_digest"] = digest(g)
             second["digest"] = digest(content)
             with self.assertRaisesRegex(ValueError, "budget mismatch"):
                 runner.checkpoint(second, 2, cfg.training[1], first["after"], cfg,
-                                  history=first["contributions"])
+                                  history=first["contributions"],
+                                  previous=first["log"]["explanation"]["expectation"])

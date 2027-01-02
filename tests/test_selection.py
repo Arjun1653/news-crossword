@@ -219,7 +219,8 @@ class SelectionReplay(TestCase):
 
             def verify(saved):
                 return runner.checkpoint(saved, 2, cfg.training[1], first["after"], cfg,
-                                         history=first["contributions"])
+                                         history=first["contributions"],
+                                         previous=first["log"]["explanation"]["expectation"])
 
             with (patch.object(runner, "prepare", side_effect=AssertionError("new search")),
                   patch.object(runner, "sessions", side_effect=AssertionError("new play"))):

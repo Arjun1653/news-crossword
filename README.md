@@ -32,6 +32,18 @@ The creator command uses only the development snapshot. It produces three local 
 - The masked JSON contains only cells and slots.
 - The other JSON records the initial state, ranking, reason for selection, source locations, discarded proposals and pool digest.
 
+### Watch five fictional rounds offline
+
+```sh
+python tests/demo_explanations.py
+```
+
+This runs the creator, three fixed readers and the learning loop in a temporary directory. The fictional stories alternate exhibition and transfer clues to exercise different choices. The demo needs no downloads, API keys or previous runs. It prints the scores, one estimate traced to a turn, the next expectation and what actually happened. It removes its temporary files when it exits.
+
+Watch the transition from round two to three. The creator expects a higher forecast closer to target. On the next date the initial choice already forecasts more than six solves for the sports fan under the updated model. No higher forecast can bring it closer. The log reports the unavailable change even though the chosen board has a better predicted distance. Only the selected board has observed scores.
+
+For a second case, run `python -m unittest discover -s tests -p test_explanation.py -v`. The event-only fixture includes a prediction the selector could have met and missed. See [how to check a lesson](docs/design.md#checking-a-lesson) for the links between public turns, estimates, search and play. These examples test the explanation mechanism. They do not measure performance on unseen news.
+
 ### Inspect a one-cue change
 
 Run `python -m unittest discover -s tests -p test_wording.py -v` for an offline example. On a fixed grid the creator can remove “from Albion” from “Vera who moved from Albion to Ravens”. The tests show how previous results change which two edits it constructs, how one edit can help one reader and hurt two others in the forecast, and when it keeps the full clue.

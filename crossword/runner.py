@@ -17,6 +17,7 @@ from .creator.select import candidate_id, digest, totals
 from .creator.decision import compare_selectors
 from .engine import prepare, export
 from .evaluation import compare
+from .explanation import explain_round
 from .freeze import development_only, legacy_only, player_lock
 from .game import play_all, public_board, sessions
 from .learning import RULE, checked_state, contributions, profile, update
@@ -122,12 +123,26 @@ def development(config, data, out):
     return stats | dict(plays=result["puzzle"]["plays"])
 
 
-def _commitment(number, date, search, comparison):
-    return dict(round=number, date=date, search_digest=digest(search),
+def _commitment(number, date, search, comparison, previous):
+    return dict(round=number, date=date, search_digest=digest(search), previous=digest(previous),
                 comparison_digest=digest(comparison), selection=comparison["selection"])
 
 
-def checkpoint(record, expected, date, before, config=None, *, history=(), commitment=None):
+def _round_log(number, date, timestamp, before, after, readers, changes, *,
+               sessions, prior, updated, plan, report, refs, previous, comparison,
+               search, candidates, boards):
+    """Allowlist the exported fields. Keep private traces and source text out of the log."""
+    explanation = explain_round(number, previous, sessions=sessions, prior=prior, updated=updated,
+                                plan=plan, report=report, contributions=refs, comparison=comparison,
+                                generation=search["generation"], candidates=candidates, boards=boards)
+    return dict(round=number, date=date, timestamp=timestamp, readers=readers, changes=changes,
+                before=digest(before), after=digest(after), recovery=recovery.log_entry(report),
+                selection=comparison["selection"], explanation=explanation,
+                pool_digest=search["pool_digest"], generation_digest=digest(search["generation"]))
+
+
+def checkpoint(record, expected, date, before, config=None, *, history=(), commitment=None,
+               previous=None):
     require(record["digest"] == digest(record["content"]), "damaged checkpoint")
     content = record["content"]
     log = content["log"]
@@ -144,7 +159,7 @@ def checkpoint(record, expected, date, before, config=None, *, history=(), commi
                 and digest(log.get("selection")) == digest(comparison["selection"]),
                 "selection evidence differs from reconstructed rankings")
         if commitment is not None:
-            require(digest(commitment) == digest(_commitment(expected, date, search, comparison)),
+            require(digest(commitment) == digest(_commitment(expected, date, search, comparison, previous)),
                     "pre-play selection lock mismatch")
     except (KeyError, TypeError, IndexError, AttributeError) as error:
         raise ValueError("incomplete selection evidence") from error
@@ -167,8 +182,8 @@ def checkpoint(record, expected, date, before, config=None, *, history=(), commi
     require(digest(content.get("crossings")) == digest(dict(plan=plan, observed=report))
             and digest(log.get("recovery")) == digest(recovery.log_entry(report)),
             "crossing evidence differs from pre-play rivals or public attempts")
-    require(digest(content.get("contributions")) ==
-            digest(contributions(expected, board, observations, report)),
+    refs = contributions(expected, board, observations, report)
+    require(digest(content.get("contributions")) == digest(refs),
             "selection inputs differ from public attempts")
     expected_profile = dict(version=RULE, before=prior, after=profile(after, board))
     require(digest(content.get("accessibility")) == digest(expected_profile),
@@ -177,6 +192,15 @@ def checkpoint(record, expected, date, before, config=None, *, history=(), commi
             and changes == log["changes"] and log["before"] == digest(before)
             and log["after"] == digest(after),
             "checkpoint observations do not reconcile")
+    timestamp = log.get("timestamp")
+    require(isinstance(timestamp, str) and datetime.fromisoformat(timestamp).utcoffset() == IST.utcoffset(None)
+            and datetime.fromisoformat(timestamp).isoformat(timespec="seconds") == timestamp,
+            "invalid round timestamp")
+    verified = _round_log(expected, date, timestamp, before, after, scores, changes,
+                          sessions=observations, prior=prior, updated=expected_profile["after"],
+                          plan=plan, report=report, refs=refs, previous=previous,
+                          comparison=comparison, search=search, candidates=candidates, boards=boards)
+    require(digest(log) == digest(verified), "explanation or log differs from verified evidence")
     return after, log
 
 
@@ -193,13 +217,14 @@ def legacy_run(config, out, submission):
                 "directory belongs to another run. Use a fresh ID")
 
 
-def _resume(path, i, date, counts, config, history):
+def _resume(path, i, date, counts, config, history, previous):
     locked = path.parent.parent / "selections" / path.name
     require(locked.is_file() and not locked.is_symlink(), "missing pre-play selection lock")
     record = read(path)
     commitment = read(locked)
     require(isinstance(commitment, dict), "invalid pre-play selection lock")
-    result = checkpoint(record, i, date, counts, config, history=history, commitment=commitment)
+    result = checkpoint(record, i, date, counts, config, history=history, commitment=commitment,
+                        previous=previous)
     history.extend(record["content"]["contributions"])
     return result
 
@@ -213,6 +238,7 @@ def train(config, data, out, submission):
     lock(path, manifest)
     counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
+        previous = logs[-1]["explanation"]["expectation"] if logs else None
         path = out / "rounds" / f"{i}.json"
         if not path.exists():
             start = perf_counter()
@@ -221,31 +247,32 @@ def train(config, data, out, submission):
             selection = comparison["selection"]
             board = boards[selection["selected"]]
             ranking = comparison["ranking"]
-            commitment = _commitment(i, date, stats, comparison)
+            commitment = _commitment(i, date, stats, comparison, previous)
             lock(out / "selections" / path.name, commitment)
             prior = profile(counts, board)
             plan = _crossings(board, stats["support"], prior, counts, ranking[0])
             result, observations = _observed_trial(board, pool, f"round-{i}", date)
             after, readers, changes, report = update(counts, board, observations, plan)
-            log = dict(round=i, date=date, readers=readers, selection=selection,
-                       generation_digest=digest(stats["generation"]),
-                       recovery=recovery.log_entry(report),
-                       changes=changes, before=digest(counts), after=digest(after),
-                       timestamp=now(), pool_digest=stats["pool_digest"])
+            updated = profile(after, board)
+            refs = contributions(i, board, observations, report)
+            log = _round_log(i, date, now(), counts, after, readers, changes,
+                             sessions=observations, prior=prior, updated=updated, plan=plan,
+                             report=report, refs=refs, previous=previous, comparison=comparison,
+                             search=stats, candidates=candidates, boards=boards)
             content = result | dict(log=log, search=stats, before=counts, after=after,
                                    crossings=dict(plan=plan, observed=report),
-                                   accessibility=dict(version=RULE, before=prior,
-                                                      after=profile(after, board)),
+                                   accessibility=dict(version=RULE, before=prior, after=updated),
                                    observations=[asdict(s) for s in observations],
-                                   contributions=contributions(i, board, observations, report),
+                                   contributions=refs,
                                    ranking=ranking, initial_ranking=comparison["initial_ranking"],
                                    evidence=comparison["evidence"],
                                    styles=[e.style for e in board.entries],
                                    elapsed_seconds=round(perf_counter()-start, 4))
             record = dict(content=content, digest=digest(content))
-            checkpoint(record, i, date, counts, config, history=history, commitment=commitment)
+            checkpoint(record, i, date, counts, config, history=history,
+                       commitment=commitment, previous=previous)
             write(path, record)
-        counts, log = _resume(path, i, date, counts, config, history)
+        counts, log = _resume(path, i, date, counts, config, history, previous)
         logs.append(log)
     lock(out / "frozen.json", dict(initial={}, learned=counts, manifest=digest(manifest)))
     write(out / "improvement.jsonl", logs, lines=True)
@@ -264,7 +291,8 @@ def evaluate(config, data, out, submission, submission_date):
     frozen = read(out / "frozen.json")
     counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
-        counts, log = _resume(out / "rounds" / f"{i}.json", i, date, counts, config, history)
+        previous = logs[-1]["explanation"]["expectation"] if logs else None
+        counts, log = _resume(out / "rounds" / f"{i}.json", i, date, counts, config, history, previous)
         logs.append(log)
     require(frozen == dict(initial={}, learned=counts, manifest=digest(manifest)), "state mismatch")
     # Require all snapshots and lock all three pairs before measuring a single score.
