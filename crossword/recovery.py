@@ -2,6 +2,7 @@
 from collections import defaultdict
 
 from .creator.features import warning_pattern
+from .contracts import LIMITS
 
 
 GROUPS = ("distinguishing", "shared", "unknown")
@@ -43,6 +44,32 @@ def _warnings(board, wrong, bank):
     return warnings
 
 
+def compare_route(session, route):
+    """Report chronology only. A visible letter cannot establish the reason for a guess."""
+    first = session.attempts[0].word
+    row = dict(first=first, among_top_starts=first in route["starts"],
+               stop=session.stop, quit_limit=LIMITS[session.persona])
+    if "missing" in route:
+        return row | dict(status=route["missing"])
+    source, target = route["source"], route["target"]
+    crossing = next((c for c in session.crossings if c.source_word == source
+                     and c.word == target), None)
+    moves = [a for a in session.attempts if a.word == target]
+    row.update(source=source, target=target, target_turns=[a.turn for a in moves],
+               source_turns=[a.turn for a in session.attempts if a.word == source])
+    if crossing is None:
+        solved = any(a.outcome == "correct" for a in moves)
+        return row | dict(status="target_already_solved" if solved else "source_unsolved")
+    if (crossing.position, crossing.letter) != (route["position"], route["letter"]):
+        raise ValueError("route differs from visible crossing")
+    row.update(visible_after=crossing.source_turn, position=crossing.position, letter=crossing.letter)
+    attempt = next((a for a in moves if crossing in a.new_letters), None)
+    if attempt is None:
+        return row | dict(status="visible_unused")
+    return row | dict(status="retry" if attempt.previous_turn else "first_attempt",
+                      turn=attempt.turn, pattern=attempt.pattern, outcome=attempt.outcome)
+
+
 def measure(board, sessions, plan):
     """Count only a second submission. Unused letters remain visible for inspection."""
     bank = plan["rivals"]
@@ -70,7 +97,10 @@ def measure(board, sessions, plan):
                                 eliminated=sorted(eliminated),
                                 category=_category(bank[attempt.word], eliminated),
                                 recovered=attempt.outcome == "correct"))
-    return dict(letters=letters, retries=retries, warnings=_warnings(board, wrong, bank))
+    report = dict(letters=letters, retries=retries, warnings=_warnings(board, wrong, bank))
+    if "routes" in plan:
+        report["routes"] = {s.persona: compare_route(s, plan["routes"][s.persona]) for s in sessions}
+    return report
 
 
 def accumulate(after, report):

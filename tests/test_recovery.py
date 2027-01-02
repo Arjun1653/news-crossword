@@ -178,7 +178,8 @@ class Recovery(TestCase):
             with patch.object(runner, "prepare", once), self.assertRaises(InterruptedError):
                 runner.train(cfg, data, out, out / "submission")
             record = runner.read(out / "rounds/1.json")
-            for section, key in (("plan", "rivals"), ("observed", "retries"),
+            for section, key in (("plan", "routes"), ("observed", "routes"),
+                                 ("plan", "rivals"), ("observed", "retries"),
                                  ("observed", "warnings"), ("plan", "coefficient")):
                 forged = deepcopy(record)
                 forged["content"]["crossings"][section][key] = "altered"

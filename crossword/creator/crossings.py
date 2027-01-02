@@ -48,6 +48,12 @@ def rivals(entry, eligible):
             if len(w) == len(entry.answer) and w != entry.answer and w not in disclosed}
 
 
+def letter_value(options, pos, letter):
+    """Zero-based offset into the original rival set, shared by search and replay."""
+    eliminated = [w for w in options if w[pos] != letter]
+    return eliminated, len(eliminated) / len(options) if options else None
+
+
 def opportunities(board, eligible, cache=None):
     """A letter is tested against the original rivals, never solver candidates."""
     if cache is None:
@@ -67,8 +73,7 @@ def opportunities(board, eligible, cache=None):
             continue
         for (target, pos, letter), (source, _, _) in (pair, pair[::-1]):
             options = bank[target]
-            eliminated = [w for w in options if w[pos-1] != letter]
-            value = len(eliminated) / len(options) if options else None
+            eliminated, value = letter_value(options, pos-1, letter)
             edges.append(dict(source=source, target=target, position=pos, letter=letter,
                               eliminated=eliminated, value=value))
     return dict(rivals=bank, edges=edges)
@@ -86,3 +91,27 @@ def project(edges, base, coefficient):
         b = base[key]
         row.update(base=b, q=b + coefficient * (1-b) * row["h"])
     return best
+
+
+def routes(edges, projection):
+    """One leading opportunity per reader. Tied openings remain visible."""
+    result = {}
+    for reader, scores in projection.items():
+        high = max(row["base"] for row in scores.values())
+        starts = sorted(key for key, row in scores.items() if row["base"] == high)
+        row = dict(starts=starts, base=high)
+        useful = [e for e in edges if scores[e["target"]]["source"] == e["source"]]
+        if useful:
+            def gain(edge):
+                target = scores[edge["target"]]
+                return target["q"] - target["base"]
+            edge = max(useful, key=gain)
+            row.update(source=edge["source"], target=edge["target"], position=edge["position"],
+                       letter=edge["letter"], value=edge["value"], gain=gain(edge),
+                       source_base=scores[edge["source"]]["base"],
+                       target_base=scores[edge["target"]]["base"])
+        else:
+            row["missing"] = ("shared_only" if any(e["value"] is not None for e in edges)
+                              else "no_known_rival_at_crossings")
+        result[reader] = row
+    return result

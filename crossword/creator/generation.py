@@ -1,10 +1,12 @@
 """Allocate a fixed search budget before selection or play."""
 from math import fsum
 
-from ..contracts import LIMITS, WORDS
+from ..contracts import Article, Candidate, LIMITS, WORDS
 from ..learning import accessibility, checked_state
+from ..recovery import summary
+from .crossings import facts, letter_value, opportunities, project, rivals, routes
 from .features import answer_type, features
-from .grid import fact_bank, place
+from .grid import fact_bank, place, replay_layout, verify_steps
 from .select import digest, distance, layout_id, variants
 from .wording import verify_rendering
 
@@ -26,17 +28,36 @@ def allocation(seed, budget):
 class Guidance:
     """Forecast a partial board using only eligible facts and previous outcomes."""
 
-    def __init__(self, entries, state):
+    def __init__(self, entries, state, eligible=None):
         self.entries = entries
         self.base = [{reader: accessibility(state, features(e, reader))["base"]
                       for reader in LIMITS} for e in entries]
         self.opening = [None] * len(entries)
         self.uniform = all(row == self.base[0] for row in self.base)
+        self.coefficient = summary(state["retries"])["coefficient"]
+        self.eligible = facts(entries) if eligible is None else eligible
+        self.values = []
+        for entry in entries:
+            options = rivals(entry, self.eligible)
+            self.values.append([letter_value(options, i, ch)[1]
+                                for i, ch in enumerate(entry.answer)])
+        self.informative = any(any(row) for row in self.values)
 
     def __call__(self, chosen, unavailable, missing):
         # Equal estimates cannot break ties. Preserve the seeded order.
         if self.uniform and len(chosen) > 1:
             return ()
+        projected = self.forecast(chosen, unavailable, missing)
+        return self.priority(projected)
+
+    @staticmethod
+    def priority(projected):
+        if projected is None:
+            return (float("inf"), float("inf"))
+        gaps = [distance(value) for value in projected.values()]
+        return round(max(gaps), 12), round(fsum(gaps), 12)
+
+    def forecast(self, chosen, unavailable, missing):
         slots = WORDS - len(chosen)
         remaining = []
         if slots:
@@ -44,18 +65,42 @@ class Guidance:
                          and (slots > len(missing) or e.article.topic in missing)]
         if len(remaining) < slots:
             # No completion is possible even before testing geometry.
-            return (float("inf"), float("inf"))
+            return None
         projected = {}
         for reader in LIMITS:
             fixed = fsum(self.base[i][reader] for i in chosen)
             mean = fsum(self.base[i][reader] for i in remaining) / len(remaining) if slots else 0.
             projected[reader] = fixed + slots * mean
-        gaps = [distance(value) for value in projected.values()]
-        key = round(max(gaps), 12), round(sum(gaps), 12)
         if len(chosen) == 1:
+            key = self.priority(projected)
             self.opening[chosen[0]] = dict(projected=projected, eligible=len(remaining),
                                            worst=key[0], total=key[1])
-        return key
+        return projected
+
+    def placement(self, forecast, best, edges):
+        """Score both directions of every new crossing. Never propagate an assisted score."""
+        updated = best.copy()
+        for source, target, offset in edges:
+            value = self.values[target][offset]
+            if not value:
+                continue
+            prior = updated.get(target, {})
+            updated[target] = {
+                p: max(prior.get(p, 0.), self.coefficient * (1-self.base[target][p])
+                       * value * self.base[source][p]) for p in LIMITS}
+        totals = None if forecast is None else {
+            p: forecast[p] + fsum(row[p] for row in updated.values()) for p in LIMITS}
+        return self.priority(totals), updated
+
+
+def layout_routes(board, eligible, bases, coefficient, neutral):
+    edges = opportunities(board, eligible)["edges"]
+    projection = {}
+    for p in LIMITS:
+        base = {s.id: .5 if neutral else bases[e][p]
+                for s, e in zip(board.slots, board.entries, strict=True)}
+        projection[p] = project(edges, base, .25 if neutral else coefficient)
+    return routes(edges, projection)
 
 
 def construct(candidates, seed, budget, counts, *, pairs=None):
@@ -66,7 +111,8 @@ def construct(candidates, seed, budget, counts, *, pairs=None):
         entries = fact_bank(candidates)
     except ValueError as exc:
         raise ValueError(f"Fact bank failed before search (0/{budget} placements). {exc}") from exc
-    guide = Guidance(entries, state)
+    guide = Guidance(entries, state, facts(candidates))
+    bases = dict(zip(entries, guide.base))
     layouts, arms = {}, {}
     for name, settings in settings_by_name.items():
         boards, trace = place(entries, **settings, guide=guide if name == "guided" else None)
@@ -75,7 +121,9 @@ def construct(candidates, seed, budget, counts, *, pairs=None):
             key = layout_id(board)
             layouts.setdefault(key, board)
             ids.append(key)
-        arms[name] = trace | dict(seed=settings["seed"], layout_ids=ids)
+        plans = [layout_routes(b, guide.eligible, bases, guide.coefficient, name == "neutral")
+                 for b in boards]
+        arms[name] = trace | dict(seed=settings["seed"], layout_ids=ids, routes=plans)
     used = sum(a["attempts"] for a in arms.values())
     if not layouts:
         raise ValueError(f"No legal grid within {used}/{budget} placements. Expand same-day coverage")
@@ -89,6 +137,7 @@ def construct(candidates, seed, budget, counts, *, pairs=None):
                  family=answer_type(e), base=guide.base[i], opening=guide.opening[i])
             for i, e in enumerate(entries)]
     trace = dict(state=digest(state), bank=bank, arms=arms, seed=seed, budget=budget, unused=budget-used,
+                 coefficient=guide.coefficient, letter_values=guide.values,
                  layout_duplicates=sum(a["layouts"] for a in arms.values()) - len(layouts),
                  rendering=rendering, candidate_layouts={k: layout_id(b) for k, b in boards.items()})
     search = dict(placements=used, layouts=len(layouts), candidates=len(boards),
@@ -114,6 +163,27 @@ def _verify_arm(name, arm, settings, facts):
             and all(len(set(path)) == len(path) == WORDS for path in arm["paths"])
             and all(0 <= i < facts and counts[i] for path in arm["paths"] for i in path)):
         raise ValueError(f"{name} layout paths do not reconcile")
+    if len(arm["routes"]) != size or any(set(row) != set(LIMITS) for row in arm["routes"]):
+        raise ValueError("missing layout routes")
+    return verify_steps(arm)
+
+
+def _replay_entries(trace, support):
+    """Recover direct entries from the saved support table without loading news."""
+    direct = {(s["url"], s["answer"]): s for s in support if s["style"] == "direct"}
+    entries, bases = [], {}
+    for fact, values in zip(trace["bank"], trace["letter_values"], strict=True):
+        s = direct.get((fact["url"], fact["answer"]))
+        if not s or s["topic"] != fact["topic"]:
+            raise ValueError("missing placement evidence")
+        article = Article("", s["url"], s["published_at"], s["topic"], "")
+        entry = Candidate(s["answer"], s["clue"], "direct", article, "")
+        options = rivals(entry, support)
+        if values != [letter_value(options, j, c)[1] for j, c in enumerate(entry.answer)]:
+            raise ValueError("placement values differ from supporting evidence")
+        entries.append(entry)
+        bases[entry] = fact["base"]
+    return entries, bases
 
 
 def verify_search(search, counts, candidate_ids, config=None):
@@ -122,13 +192,25 @@ def verify_search(search, counts, candidate_ids, config=None):
     seed, budget = trace["seed"], trace["budget"]
     if config and (seed, budget) != (config.seed, config.search_budget):
         raise ValueError("search differs from configured allocation")
-    if trace["state"] != digest(checked_state(counts)) or set(trace["arms"]) != {"guided", "neutral"}:
+    state = checked_state(counts)
+    if trace["state"] != digest(state) or set(trace["arms"]) != {"guided", "neutral"}:
         raise ValueError("wrong generation state or search allocations")
+    coefficient = summary(state["retries"])["coefficient"]
+    if trace["coefficient"] != coefficient:
+        raise ValueError("wrong crossing coefficient")
+    if "support" in search:
+        entries, bases = _replay_entries(trace, search["support"])
     used = produced = 0
     ids = set()
     for name, settings in allocation(seed, budget).items():
         arm = trace["arms"][name]
-        _verify_arm(name, arm, settings, len(trace["bank"]))
+        moves = _verify_arm(name, arm, settings, len(trace["bank"]))
+        if "support" in search:
+            for path, key, plan in zip(moves, arm["layout_ids"], arm["routes"], strict=True):
+                board = replay_layout(path, entries)
+                expected = layout_routes(board, search["support"], bases, coefficient, name == "neutral")
+                if layout_id(board) != key or expected != plan:
+                    raise ValueError("placement route differs from saved layout")
         used += arm["attempts"]
         produced += arm["layouts"]
         ids.update(arm["layout_ids"])

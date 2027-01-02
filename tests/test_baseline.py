@@ -76,6 +76,11 @@ class BaselineTests(TestCase):
         self.assertEqual(len(saved), 4)
         manifest = runner.read(self.out / "manifest.json")
         self.assertEqual(manifest["initial_state"], {})
+        self.assertEqual(set(manifest["routes"]["planned"]), set(LIMITS))
+        for play in runner.read(self.out / "puzzle.json")["plays"]:
+            row = manifest["routes"]["observed"][play["persona"]]
+            self.assertEqual(row["first"], play["attempts"][0]["word"])
+            self.assertEqual(row["stop"] == "quit", play["gave_up"])
         self.assertEqual(set(manifest["hidden_swaps"]), set(LIMITS))
         for counts in manifest["hidden_swaps"].values():
             self.assertEqual(sum(counts.values()), len(fixture()))

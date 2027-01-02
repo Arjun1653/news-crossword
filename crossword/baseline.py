@@ -1,12 +1,14 @@
 """One development choice with fresh readers. No training, evaluation or state writes."""
 from time import perf_counter
 
-from . import runner
+from . import recovery, runner
 from .contracts import LIMITS
 from .creator.select import digest
 from .engine import build
 from .freeze import DEVELOPMENT, SEED
 from .game import sessions
+from .learning import profile
+from .observations import observe
 from .player_audit import isolated_replay
 from .validation import require, validate
 
@@ -55,8 +57,10 @@ def run(config, data, root, run_id):
                   predicted=search["ranking"][0]["predicted"])
     if prior:
         require(prior.get("choice") == choice, "baseline selection changed")
+    plan = runner._crossings(board, search["support"], profile({}, board), {}, search["ranking"][0])
     result = runner.trial(board, pool, "player-development", date)
     plays = result["puzzle"]["plays"]
+    observed = recovery.measure(board, observe(board, plays), plan)
     memories = sessions(pool)
     controls = {}
     for persona, play in zip(LIMITS, plays, strict=True):
@@ -69,6 +73,7 @@ def run(config, data, root, run_id):
              "trace.json": result["traces"]}
     manifest = dict(kind="development-baseline", run_id=run_id, inputs=inputs, choice=choice,
                     initial_state={}, plays_digest=digest(plays), hidden_swaps=controls,
+                    routes=dict(planned=plan["routes"], observed=observed["routes"]),
                     artifacts={name: digest(obj) for name, obj in files.items()})
     if prior:
         require(digest(prior) == digest(dict(manifest, created=prior["created"])),

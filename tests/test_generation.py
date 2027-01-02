@@ -130,7 +130,10 @@ class Generation(TestCase):
                             traces[2]["guided"]["placement_digest"])
 
     def test_duplicate_words_and_layouts_do_not_buy_extra_attempts(self):
-        entries = bank()
+        # No shared surname cues here. Even cold evidence can now distinguish
+        # placements if the words admit rivals.
+        entries = fixture()
+        self.assertFalse(Guidance(entries, empty_state()).informative)
         extra = replace(entries[0], style="indirect", clue="Runner-up in the show")
         self.assertEqual(fact_bank([extra, *entries]), fact_bank(entries))
         # Give both independent searches the same seeds and cold preferences
@@ -205,6 +208,13 @@ class Generation(TestCase):
             forged["content"]["styles"][0] = "indirect"
             forged["digest"] = digest(forged["content"])
             with self.assertRaisesRegex(ValueError, "selected wording"):
+                runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg)
+            forged = deepcopy(second)
+            altered = forged["content"]["search"]["generation"]
+            altered["arms"]["guided"]["routes"][0]["sports_fan"]["base"] = -1
+            forged["content"]["log"]["generation_digest"] = digest(altered)
+            forged["digest"] = digest(forged["content"])
+            with self.assertRaisesRegex(ValueError, "placement route"):
                 runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg)
             g["arms"]["guided"]["unused"] += 1
             content["log"]["generation_digest"] = digest(g)

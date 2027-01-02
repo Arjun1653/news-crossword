@@ -29,6 +29,21 @@ In the private creator JSON, `search.generation.bank` lists the facts, topics, f
 
 The creator combines the two sets of layouts, removing duplicates with the same grid and supporting sources. Up to three renderings per unique layout give a ceiling of 216 proposals. The final editorial filter operates on the union, so an unchanged neutral layout can still fall out of the final pool. Checkpoint replay reconciles the allocation, totals, state and candidate IDs for both selectors without another search.
 
+### Choosing a crossing during placement
+
+Consider placing SINGER through the S of SONG or the R of ROAD. A clue about a stage performer also fits DANCER. The S rules out DANCER, while the R leaves it possible. With base estimates of 0.8 for SONG and 0.2 for SINGER and the initial assistance coefficient of 0.25, the S adds 0.16 expected solves for this reader. The R adds zero. A different reader can have different starting points on this same board.
+
+Guided search compares possible positions across open squares before trying them. If a placement crosses several entries, the search groups those intersections into one proposal. It tests each direction against the target's original rivals and keeps only the largest incoming gain per target and reader. The same [one-step assistance rule](#search-and-ranking) applies to partial and complete grids. Added gains affect the worst and total projected distances, so a helpful letter for a reader below five can outweigh a placement that helps only a reader already above six. Entries still have to pass the ordinary placement checks. A blocked proposal costs an attempt. No useful letter is guaranteed.
+
+With no informative positions in the bank, the search keeps the original order of crossing squares. The neutral allocation always keeps that order and uses no history. Sorting a larger set of positions costs extra computation even under identical placement limits. The limits control calls to the placement checker, not elapsed time.
+
+The private trace makes the comparison reproducible.
+
+- `letter_values` follows the fact bank and then the letters within each word. Zero means known rivals all share that letter. A null value means no known rival.
+- Each arm's `steps` records depth, fact index, row, column, row increment and column increment before centring. Coordinates start at zero and can be negative. The corresponding character in `outcomes` is K for kept, B for blocked, R for backtracked or D for a duplicate fill. D is included in the backtracked total.
+- Each `routes` item follows the corresponding `layout_ids` item. The direct clues supply the highest-base starting set and one leading directed crossing per reader, or a missing reason. Exact ties use the first crossing in slot traversal order. The source of the best crossing may differ from the most accessible starting word. Neutral projections use the empty prior.
+- After wording and selection, the creator recomputes the plan for the chosen clues before play. In `dev.crossings.json`, compare `plan.routes` with `observed.routes`. The observation uses public submissions and newly confirmed letters only. It distinguishes a visible letter before a first attempt or retry, an unused letter, a target already solved and an unsolved source. Quitting supplies no extra retry. Checkpoint replay reconstructs retained layouts from the recorded coordinates and checks the predicted routes separately from the observed sequence.
+
 ### Changing one identifying detail
 
 Each eligible relation can nominate one optional phrase. For example, “Vera who moved from Albion to Ravens” and “Vera who moved to Ravens” differ only in the previous club. The creator checks the direction of the move against the source, locates each identifier in the headline or matched paragraph, and reproduces the shorter clue by deleting the marked span and restoring sentence case. A fee mentioned in a different transaction cannot supply a cue. If shortening exposes the answer or creates a same-length rival for the clue, the full version can still stand alone.

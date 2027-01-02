@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from . import recovery
 from .contracts import LIMITS, day
-from .creator.crossings import opportunities, project
+from .creator.crossings import opportunities, project, routes
 from .creator.generation import allocation, verify_search
 from .creator.select import digest, rank
 from .engine import prepare, export
@@ -99,7 +99,8 @@ def _crossings(board, support, prior, before, winner):
                  for k, rows in projected.items()}
     require(digest(winner["edges"]) == digest(plan["edges"]) and predicted == winner["predicted"],
             "selected crossing predictions do not reconcile")
-    return plan | dict(projection=projected, coefficient=rate["coefficient"])
+    return plan | dict(projection=projected, coefficient=rate["coefficient"],
+                       routes=routes(plan["edges"], projected))
 
 
 def development(config, data, out):

@@ -64,6 +64,10 @@ Run `python -m unittest discover -s tests -p test_generation.py -v` to isolate a
 
 To inspect a development search, open `search.generation` in the creator's private evidence JSON. The [search guide](docs/design.md#guided-answer-search) explains the fact indices, projected scores, search limits and discarded proposals. The development command always starts from empty evidence.
 
+Run `python -m unittest discover -s tests -p test_routes.py -v` to isolate grid placement. The same eight answers, clues and base estimates are used twice. Only the fictional retry outcomes change. The third placement tried changes, and the neutral search repeats exactly. A separate fixture shows three readers with different possible starting words on the same grid.
+
+To check whether a predicted crossing actually appeared, compare `routes.planned` and `routes.observed` in a new development baseline manifest. Check the source turn, visible letter, next target attempt and stop reason. A letter can appear without a later guess. Even a correct guess after the letter appears does not prove the reader needed it.
+
 Run `python -m unittest discover -s tests -p test_accessibility.py -v` offline. One example holds all eight parent estimates fixed and reverses which cue has more successful attempts. The two fictional boards swap rank without playing either one. Another example checks that a retry counts just once and an unreached clue adds no evidence.
 
 The development preview starts with no previous observations, so each base estimate is 0.5. The [scoring rules](docs/design.md#learning-from-attempted-words) explain how the synthetic rehearsal updates them.
