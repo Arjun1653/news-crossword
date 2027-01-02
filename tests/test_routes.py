@@ -35,7 +35,7 @@ class PlacementTests(TestCase):
         entries = fixed()
         cases = []
         for retries in ([0, 6], [6, 0]):
-            state = history([6, 3], [6, 3])
+            state = history([8, 5], [8, 5])
             state["retries"]["distinguishing"] = retries
             with (patch("crossword.game.play", side_effect=AssertionError("played")),
                   patch("crossword.creator.select.rank", side_effect=AssertionError("ranked")),
@@ -61,8 +61,8 @@ class PlacementTests(TestCase):
         self.assertEqual((a["coefficient"], b["coefficient"]), (.1, .4))
         left, right = (case["arms"]["guided"] for case in (a, b))
         self.assertEqual(left["opening"], right["opening"])
-        self.assertEqual(left["steps"][:2], right["steps"][:2])
-        self.assertNotEqual(left["steps"][2], right["steps"][2])
+        self.assertEqual(left["steps"][:3], right["steps"][:3])
+        self.assertNotEqual(left["steps"][3], right["steps"][3])
         self.assertNotEqual(left["paths"], right["paths"])
         self.assertNotEqual(ids, others)
 
@@ -73,11 +73,13 @@ class PlacementTests(TestCase):
         arm = search["generation"]["arms"]["guided"]
         first = arm["routes"][0]
         self.assertEqual(len({r["source"] for r in first.values()}), 3)
-        for route in first.values():
-            self.assertIn(route["source"], route["starts"])
-            self.assertAlmostEqual(route["source_base"], .8)
-            self.assertAlmostEqual(route["target_base"], .2)
-            self.assertAlmostEqual(route["gain"], .16)
+        # The best crossing source need not be the easiest first word.
+        for name, (source, target) in zip(LIMITS, ((.8, .36), (.8, .2), (.96, .2)), strict=True):
+            route = first[name]
+            self.assertEqual(route["source"] in route["starts"], name != "entertainment_fan")
+            self.assertAlmostEqual(route["source_base"], source)
+            self.assertAlmostEqual(route["target_base"], target)
+            self.assertAlmostEqual(route["gain"], .25 * source * (1-target))
         # Recompute the final bonuses independently from actual slot intersections.
         guide = Guidance(entries, state)
         for board in boards.values():

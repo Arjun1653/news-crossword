@@ -51,7 +51,7 @@ class Diagnosis(TestCase):
 
     def test_real_reversal_and_unavailable_hypotheses(self):
         _, _, boards, candidates = layouts()
-        counts, refs = feedback(False)
+        counts, refs = feedback(False, single=True)
         comparison = compare_selectors(boards, candidates, counts, history=refs)
         for reader, direction, expected in (("sports_fan", "higher", "appeared"),
                                             ("sports_fan", "lower", "unavailable"),
@@ -125,8 +125,9 @@ class ExplanationReplay(TestCase):
         self.assertFalse(example["success"])
         self.assertEqual(example["after"]["group"]["counts"], [14, 2])
         parent = Fraction(16, 20)
-        self.assertAlmostEqual(example["after"]["base"],
-                               float((parent + (21+4*parent)/28 + (14+4*parent)/20)/3))
+        raw = float((parent + (21+4*parent)/28 + (14+4*parent)/20)/3)
+        self.assertAlmostEqual(example["after"]["raw"], raw)
+        self.assertAlmostEqual(example["after"]["base"], raw + .15 * 4/20 * (1+4/28+4/20)/3)
 
     def test_chain_unavailable_miss_and_worse_play_despite_forecast(self):
         explanations = [c["log"]["explanation"] for c in self.rounds]

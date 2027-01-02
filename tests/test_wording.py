@@ -34,10 +34,10 @@ def controlled(mixed=False):
 
 def feedback():
     # All eight stories are sports. Shorter wording helps an over-target reader
-    # while making the projected gap worse for both readers starting at five.
-    return empty_state() | dict(observations=17, groups={
-        "own/headline/direct": [8, 0], "other/headline/direct": [3, 1],
-        "own/headline/indirect": [0, 4], "other/headline/indirect": [0, 1]})
+    # while making the projected gap worse for both readers starting just above five.
+    return empty_state() | dict(observations=25, groups={
+        "own/headline/direct": [4, 1], "other/headline/direct": [4, 4],
+        "own/headline/indirect": [0, 4], "other/headline/indirect": [0, 8]})
 
 
 class WordingTests(TestCase):
@@ -50,7 +50,10 @@ class WordingTests(TestCase):
             return {e.answer for b in boards.values() for e in b.entries if e.style == "indirect"}, audit
 
         cold, _ = render({})
-        guided, audit = render(feedback())
+        state = empty_state() | dict(observations=17, groups={
+            "own/headline/direct": [8, 0], "other/headline/direct": [3, 1],
+            "own/headline/indirect": [0, 4], "other/headline/indirect": [0, 1]})
+        guided, audit = render(state)
         self.assertEqual(cold, {e.answer for e in board.entries[:2]})
         self.assertEqual(guided, {e.answer for e in board.entries[2:4]})
         verify_rendering(audit, {key}, set(), {})
@@ -81,11 +84,11 @@ class WordingTests(TestCase):
         self.assertEqual(edit["closer"], ["sports_fan"])
         self.assertEqual(edit["farther"], ["entertainment_fan", "current_affairs_fan"])
         self.assertEqual(set(edit["change"]), set(LIMITS))
-        self.assertAlmostEqual(edit["projected"]["sports_fan"], 7*10/12 + 2/8)
-        self.assertAlmostEqual(edit["worst"], .225)
-        self.assertAlmostEqual(edit["total"], 1/12 + 2*.225)
+        self.assertAlmostEqual(edit["projected"]["sports_fan"], 7*7.6/9 + 3.6/8)
+        self.assertAlmostEqual(edit["worst"], 7*7.6/9 + 3.6/8 - 6)
+        self.assertAlmostEqual(edit["total"], edit["worst"] + 2*(5 - 7*7.6/12 - .3))
         for name in ("entertainment_fan", "current_affairs_fan"):
-            self.assertAlmostEqual(edit["change"][name], .4 - .625)
+            self.assertAlmostEqual(edit["change"][name], .3 - 7.6/12)
         ref = audit["pairs"][edit["pair"]]
         self.assertEqual(ref["removed"]["value"], "Albion")
         self.assertEqual(ref["location"], "headline")

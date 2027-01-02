@@ -8,7 +8,7 @@ This Python project investigates that question using a creator, three fixed read
 
 ## Run locally
 
-Use Python 3.11 or newer from the repository root. The engine uses the standard library. Run the offline tests first. They include a five-round rehearsal, interruption and recovery, and paired evaluation on synthetic stories.
+Use Python 3.11 or newer from the repository root. The engine uses the standard library. Run the offline tests first. They include a five-round rehearsal, interruption and recovery, and four-way evaluation on synthetic stories.
 
 ```sh
 python -m unittest discover -s tests -v
@@ -82,7 +82,7 @@ To check whether a predicted crossing actually appeared, compare `routes.planned
 
 Run `python -m unittest discover -s tests -p test_accessibility.py -v` offline. One example holds all eight parent estimates fixed and reverses which cue has more successful attempts. The two fictional boards swap rank without playing either one. Another example checks that a retry counts just once and an unreached clue adds no evidence.
 
-The development preview starts with no previous observations, so each base estimate is 0.5. The [scoring rules](docs/design.md#learning-from-attempted-words) explain how the synthetic rehearsal updates them.
+The development preview starts with no previous observations, so the creator uses exposure and answer type to set its initial forecasts. The [scoring rules](docs/design.md#learning-from-attempted-words) explain how the synthetic rehearsal updates them.
 
 Run `python -m unittest discover -s tests -p test_recovery.py -v` to see how the timing of a new letter changes the evidence. In a fictional example, SINGER and DANCER share their last R. Only SINGER starts with S. The tests also cover a reader quitting with a useful letter available, and two readers independently submitting the same wrong answer.
 
@@ -127,4 +127,23 @@ The second invocation reports `verified` only if the locked inputs, regenerated 
 
 Restore the original version and inputs to verify an existing run. Use a fresh ID for a new development check after a creator change or an interrupted write. A new ID cannot bypass the player freeze. Disposable previews under `runs/previews/` can be regenerated independently.
 
-The earlier experiment on `main` used different agents. The paired training and evaluation code remains available for synthetic rehearsals. It refuses the reserved project dates and requires an explicit, separate run ID. The revised learning experiment has no training or held-out results yet.
+## Rehearse the frozen comparison
+
+Run the full fictional experiment offline in a temporary directory.
+
+~~~sh
+python tests/demo_rehearsal.py
+python tests/check_calibration.py
+~~~
+
+The first command runs five training rounds, locks six pools and twelve decisions, then plays each configuration and audits both pools. The second compares two forecasts on identical boards using fictional reports. Add `--development` to the second command to include the local July snapshot. Neither script reads the reserved training or evaluation news.
+
+For your own fictional dates, use a separate config with five chronological training days followed by three evaluation days including the day before submission. Use a fresh run ID. The lock command lets you inspect the choices before scoring. Evaluation can also prepare the lock itself.
+
+~~~sh
+python -m crossword train --config fictional.json --data fiction --run-id rehearsal
+python -m crossword lock-evaluation --config fictional.json --data fiction --run-id rehearsal --submission-date 2010-01-10
+python -m crossword evaluate --config fictional.json --data fiction --run-id rehearsal --submission-date 2010-01-10
+~~~
+
+Resume by repeating the same command with the same inputs. Inspect `runs/rehearsal/comparison.json` for the four configurations and `pool-audit.json` for the separate census. Only D supplies the three final puzzles in the run's private submission folder. The rehearsal runner refuses the reserved project dates. The revised creator has no official training or held-out results yet.

@@ -50,7 +50,7 @@ class BaselineTests(TestCase):
         self.assertEqual(digest(report), digest([asdict(s) for s in sessions]))
         prior = runner.read(out / "dev.accessibility.json")["before"]
         self.assertEqual(len(prior), 24)
-        self.assertTrue(all(row["base"] == .5 for row in prior.values()))
+        self.assertTrue(all(row["raw"] == .5 and row["base"] == .65 for row in prior.values()))
         self.assertEqual({p.name for p in out.iterdir()},
                          {"dev.json", "dev.observations.json", "dev.accessibility.json",
                           "dev.crossings.json"})

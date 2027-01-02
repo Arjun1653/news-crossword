@@ -14,13 +14,15 @@ from .contracts import LIMITS, day
 from .creator.crossings import opportunities, project, routes
 from .creator.generation import allocation, verify_search
 from .creator.select import candidate_id, digest, totals
-from .creator.decision import compare_selectors
+from .creator.decision import CRITERIA, compare_selectors
 from .engine import prepare, export
-from .evaluation import compare
+from .creator.features import KEYS
+from .evaluation import ARMS, CONTRASTS, RATES, audit_summary, compare, flags, samples, visible
+from .news import load_pool
 from .explanation import explain_round
-from .freeze import development_only, legacy_only, player_lock
+from .freeze import SEED, analysis_lock, development_only, rehearsal_only, player_lock
 from .game import play_all, public_board, sessions
-from .learning import RULE, checked_state, contributions, profile, update
+from .learning import ANCHORS, WEIGHT, RULE, checked_state, contributions, profile, update
 from .validation import require, validate_round
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -44,6 +46,7 @@ def read(path):
 
 
 def lock(path, obj):
+    require(not path.is_symlink(), f"Invalid lock path at {path}")
     if path.exists():
         require(digest(read(path)) == digest(obj), f"Locked inputs changed at {path}. Use a new run")
     else:
@@ -68,10 +71,13 @@ def fingerprint(config, data, dates):
     source = {p.relative_to(base).as_posix(): sha256(p.read_bytes()).hexdigest()
               for p in sorted(base.rglob("*.py"))}
     policy = player_lock(source)
+    analysis = protocol()
+    pin = analysis_lock(source, analysis)
     return dict(settings=json.loads(json.dumps(asdict(config))), python=platform.python_version(),
                 code=digest(source), player=policy["fingerprint"], policy=policy,
                 seed=config.seed, learning_rule=RULE, search=allocation(config.seed, config.search_budget),
                 snapshots={d: sha256((data / f"{day(d)}.json").read_bytes()).hexdigest() for d in dates},
+                analysis=analysis, analysis_digest=pin,
                 dependencies="stdlib", provider=config.provider, calls=0, cost=0)
 
 
@@ -204,17 +210,66 @@ def checkpoint(record, expected, date, before, config=None, *, history=(), commi
     return after, log
 
 
-def legacy_run(config, out, submission):
-    legacy_only(config)
+def protocol():
+    """Versioned analysis plan included in both input manifests."""
+    return dict(version="four-way-v1", rule=RULE, anchors=dict(ANCHORS),
+                defaults=dict(seed=SEED, budget=24000, allocation=allocation(SEED, 24000)),
+                parent=[2, 2], child_weight=WEIGHT,
+                features={k: sorted(v) for k, v in KEYS.items()},
+                prior="remaining parent share across group, type and cue", crossing="best-edge-v1",
+                retries="half the distinguishing Beta(2,2) mean", variants_per_layout=3,
+                ranking=[*CRITERIA, "stable_id"], band=[5, 6],
+                arms={k: list(v) for k, v in ARMS.items()}, selectors=["initial", "learned"],
+                primary="D-A", contrasts=list(CONTRASTS), delivery="D",
+                metrics=["hits", "mean_distance", "worst_distance", "by_reader",
+                         "quits", "unattempted", "perfect_dates"],
+                audit=dict(method="visible census", cap=None, weighting="equal dates",
+                           rates=list(RATES)), outputs=["rounds/", "selections/", "improvement.jsonl",
+                           "frozen.json", "choices/", "evaluation.json", "evaluation/",
+                           "comparison.json", "audit/", "pool-audit.json", "submission/"])
+
+
+def sealed(content):
+    return dict(content, integrity=digest(content))
+
+
+def verified(path):
+    require(path.is_file() and not path.is_symlink(), f"Missing lock at {path}")
+    value = read(path)
+    require(isinstance(value, dict), f"Invalid lock at {path}")
+    check = value.pop("integrity", None)
+    require(check == digest(value), f"Locked inputs changed at {path}")
+    return value
+
+
+def rehearsal_run(config, out, submission):
+    rehearsal_only(config)
     run_path(out.parent, out.name)
     require(submission.resolve() == (out / "submission").absolute(),
             "submission must be inside this run")
     path = out / "manifest.json"
     if out.exists() and any(out.iterdir()):
         prior = read(path) if path.is_file() and not path.is_symlink() else None
-        require(isinstance(prior, dict) and prior.get("kind") == "paired-v1"
+        require(isinstance(prior, dict) and prior.get("kind") == "four-way-v1"
                 and isinstance(prior.get("started"), str),
                 "directory belongs to another run. Use a fresh ID")
+        verified(path)
+
+
+def _frozen(out, manifest, counts, logs):
+    return dict(initial={}, learned=counts, manifest=digest(manifest), log=digest(logs),
+                rounds=[read(out / "rounds" / f"{i}.json")["digest"] for i in range(1, 6)])
+
+
+def _logs(out, submission, logs, *, restore=False):
+    for path in (out / "improvement.jsonl", submission / "improvement.jsonl"):
+        if restore and not path.exists():
+            write(path, logs, lines=True)
+        expected = "".join(json.dumps(item, sort_keys=True) + "\n" for item in logs)
+        require(path.is_file() and not path.is_symlink()
+                and path.read_text(encoding="utf-8") == expected, "improvement log differs from rounds")
+    require((out / "improvement.jsonl").read_bytes() == (submission / "improvement.jsonl").read_bytes(),
+            "submission log differs from training log")
 
 
 def _resume(path, i, date, counts, config, history, previous):
@@ -230,17 +285,25 @@ def _resume(path, i, date, counts, config, history, previous):
 
 
 def train(config, data, out, submission):
-    legacy_run(config, out, submission)
+    rehearsal_run(config, out, submission)
     manifest = fingerprint(config, data, config.training)
-    manifest["kind"] = "paired-v1"
+    manifest["kind"] = "four-way-v1"
     path = out / "manifest.json"
     manifest["started"] = read(path)["started"] if path.exists() else now()
+    manifest = sealed(manifest)
     lock(path, manifest)
+    complete = (out / "frozen.json").exists()
+    require(complete or not any((out / key).exists() for key in
+            ("improvement.jsonl", "evaluation.json", "choices", "evaluation")),
+            "missing frozen training state")
     counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
         previous = logs[-1]["explanation"]["expectation"] if logs else None
         path = out / "rounds" / f"{i}.json"
         if not path.exists():
+            require(not complete and not any((out / folder / f"{j}.json").exists()
+                    for folder in ("rounds", "selections") for j in range(i+1, 6)),
+                    "missing earlier checkpoint")
             start = perf_counter()
             pool, candidates, boards, stats = prepare(config, date, data, generation_state=counts)
             comparison = compare_selectors(boards, candidates, counts, history=history)
@@ -274,52 +337,171 @@ def train(config, data, out, submission):
             write(path, record)
         counts, log = _resume(path, i, date, counts, config, history, previous)
         logs.append(log)
-    lock(out / "frozen.json", dict(initial={}, learned=counts, manifest=digest(manifest)))
-    write(out / "improvement.jsonl", logs, lines=True)
-    write(submission / "improvement.jsonl", logs, lines=True)
+    current = fingerprint(config, data, config.training)
+    require(manifest == sealed(dict(current, kind="four-way-v1", started=manifest["started"])),
+            "training inputs changed before freeze")
+    lock(out / "frozen.json", _frozen(out, manifest, counts, logs))
+    _logs(out, submission, logs, restore=True)
     return [dict(round=x["round"], scores={k: v["solved"] for k, v in x["readers"].items()},
                  changed=x["selection"]["changed"]) for x in logs]
 
 
-def evaluate(config, data, out, submission, submission_date):
-    legacy_run(config, out, submission)
+def _training(config, data, out, submission, submission_date):
+    rehearsal_run(config, out, submission)
     require(submission_date == config.submission, "submission day differs from the locked split")
+    require((out / "frozen.json").is_file(), "complete training before evaluation")
     manifest = read(out / "manifest.json")
     current = fingerprint(config, data, config.training)
-    require(manifest == dict(current, kind="paired-v1", started=manifest["started"]),
+    require(manifest == sealed(dict(current, kind="four-way-v1", started=manifest["started"])),
             "training inputs changed")
-    frozen = read(out / "frozen.json")
     counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
         previous = logs[-1]["explanation"]["expectation"] if logs else None
         counts, log = _resume(out / "rounds" / f"{i}.json", i, date, counts, config, history, previous)
         logs.append(log)
-    require(frozen == dict(initial={}, learned=counts, manifest=digest(manifest)), "state mismatch")
-    # Require all snapshots and lock all three pairs before measuring a single score.
-    lock(out / "evaluation.json", fingerprint(config, data, config.evaluation))
-    selected = []
+    frozen = read(out / "frozen.json")
+    require(frozen == _frozen(out, manifest, counts, logs), "state mismatch")
+    _logs(out, submission, logs)
+    return frozen, history
+
+
+def _choice(date, generator, boards, candidates, search, frozen, history):
+    comparison = compare_selectors(boards, candidates, frozen["learned"], history=history)
+    first, second = ARMS[generator]
+    ranks = {first: comparison["initial_ranking"], second: comparison["ranking"]}
+    ids = {arm: ranking[0]["id"] for arm, ranking in ranks.items()}
+    require(comparison["selection"]["pool_digest"] == search["pool_digest"], "wrong ranked pool")
+    return dict(date=date, generator=generator, ids=ids, search=search,
+                ranks=ranks, selection=comparison["selection"], evidence=comparison["evidence"])
+
+
+def _lock_choices(config, data, out, frozen, history):
+    # Pin all dates before any search. A partial preparation can resume with the same inputs.
+    path = out / "evaluation.json"
+    locked = path.exists()
+    directory = out / "choices"
+    inputs = fingerprint(config, data, config.evaluation) | dict(training=digest(frozen))
+    require(locked or not (directory / "commit.json").exists(), "missing evaluation manifest")
+    require(locked or not any((out / k).exists() for k in ("evaluation", "comparison.json", "audit")),
+            "missing evaluation manifest after scoring")
+    if locked:
+        manifest = verified(path)
+        require(manifest.get("inputs") == inputs, "evaluation inputs changed")
+    inputs_path = directory / "inputs.json"
+    require(inputs_path.exists() or not (locked or any(directory.glob("*.json"))),
+            "missing evaluation input lock")
+    lock(inputs_path, inputs)
+    plan, evidence = {}, {}
     for i, date in enumerate(config.evaluation, 1):
-        pool, candidates, boards, stats = prepare(config, date, data)
-        decision = compare_selectors(boards, candidates, frozen["learned"], history=history)
-        ranks = {"initial": decision["initial_ranking"], "learned": decision["ranking"]}
-        ids = {v: records[0]["id"] for v, records in ranks.items()}
-        lock(out / "choices" / f"{i}.json", json.loads(json.dumps(
-            dict(date=date, ids=ids, search=stats, ranks=ranks, selection=decision["selection"]))))
-        selected.append((date, pool, {v: boards[k] for v, k in ids.items()}))
-    pairs, finals = [], []
-    for i, (date, pool, options) in enumerate(selected, 1):
-        results = {}
-        for version in ("learned", "initial"):
-            name = f"final-{i}" if version == "learned" else f"baseline-{i}"
-            result = trial(options[version], pool, name, date)
-            lock(out / "evaluation" / f"{name}.json", json.loads(json.dumps(result)))
-            results[version] = result["puzzle"]["plays"]
-            if version == "learned":
-                finals.append(result["puzzle"])
-        pairs.append((date, results["initial"], results["learned"]))
-    comparison = compare(pairs)
+        pools, choices = {}, {}
+        for generator in ARMS:
+            target = directory / f"{i}-{generator}.json"
+            state = frozen[generator]
+            if target.exists() or locked:
+                saved = verified(target)
+                search = saved["search"]
+                boards, candidates = verify_search(search, state,
+                    search["generation"]["candidate_layouts"], config)
+            else:
+                _, candidates, boards, search = prepare(config, date, data, generation_state=state)
+            choice = _choice(date, generator, boards, candidates, search, frozen, history)
+            lock(target, sealed(choice))
+            pools[generator] = boards
+            choices[generator] = choice
+        audit = samples(pools, f"{config.seed}/{date}")
+        plan[date] = {}
+        for name, record in choices.items():
+            stats = record["search"]
+            plan[date][name] = dict(lock=digest(record), pool=stats["pool_digest"],
+                                    ids=record["ids"], audit=audit[name], layouts=stats["layouts"],
+                                    placements=stats["placements"], budget=config.search_budget)
+        evidence[date] = pools, choices
+
+    require(inputs == fingerprint(config, data, config.evaluation) | dict(training=digest(frozen)),
+            "inputs changed while preparing evaluation")
+    # This is the commit point for all six pools, twelve choices and both censuses.
+    expected = dict(inputs=inputs, dates=plan, locked=manifest["locked"] if locked else now())
+    lock(path, sealed(expected))
+    require(verified(path) == expected, "incomplete evaluation manifest")
+    for i, date in enumerate(config.evaluation, 1):
+        for name in ARMS:
+            require(digest(verified(directory / f"{i}-{name}.json")) == plan[date][name]["lock"],
+                    "changed choice lock")
+    lock(directory / "commit.json", dict(manifest=digest(expected)))
+    return expected, evidence
+
+
+def _score(config, data, out, submission, manifest, evidence):
+    days, finals = {}, []
+    for i, date in enumerate(config.evaluation, 1):
+        pool, _ = load_pool(date, data)
+        boards, choices = evidence[date]
+        days[date] = {}
+        for generator, arms in ARMS.items():
+            for arm in arms:
+                key = manifest["dates"][date][generator]["ids"][arm]
+                board = boards[generator][key]
+                name = f"final-{i}" if arm == "D" else f"{arm}-{i}"
+                path = out / "evaluation" / f"{name}.json"
+                if path.exists():
+                    result = verified(path)
+                else:
+                    result = trial(board, pool, name, date)
+                    lock(path, sealed(result))
+                puzzle = result["puzzle"]
+                validate_round(puzzle)
+                require(puzzle == export(board, name, date, puzzle["plays"]), "choice differs from lock")
+                winner = choices[generator]["ranks"][arm][0]
+                days[date][arm] = dict(candidate=key, visible=visible(board),
+                                       pool=manifest["dates"][date][generator]["pool"],
+                                       predicted=winner["predicted"], plays=puzzle["plays"])
+                if arm == "D":
+                    finals.append(puzzle)
+    comparison = compare(days)
     lock(out / "comparison.json", comparison)
     for puzzle in finals:
-        write(submission / (puzzle["puzzle_id"] + ".json"), puzzle)
-    write(submission / "improvement.jsonl", logs, lines=True)
+        lock(submission / (puzzle["puzzle_id"] + ".json"), puzzle)
+    return comparison
+
+
+def _audit(config, data, out, manifest, evidence):
+    """Read only locked IDs and news. No training state, selector or delivery path."""
+    days = {}
+    for i, date in enumerate(config.evaluation, 1):
+        pool, _ = load_pool(date, data)
+        boards, _ = evidence[date]
+        days[date] = {}
+        for generator in ARMS:
+            path = out / "audit" / f"{i}-{generator}.json"
+            ids = manifest["dates"][date][generator]["audit"]["ids"]
+            if path.exists():
+                rows = verified(path)
+                require(sorted(rows) == ids, "audit IDs differ from lock")
+            else:
+                rows = {}
+                for key in ids:
+                    board = boards[generator][key]
+                    plays, _ = play_all(board, sessions(pool))
+                    validate_round(export(board, f"audit-{i}", date, plays))
+                    rows[key] = flags(plays) | dict(readers={
+                        p["persona"]: dict(solved=p["words_solved"], quit=p["gave_up"]) for p in plays})
+                lock(path, sealed(rows))
+            days[date][generator] = rows
+    report = audit_summary(days)
+    for date, row in report["dates"].items():
+        for generator in ARMS:
+            entry = manifest["dates"][date][generator]
+            row[generator].update({k: v for k, v in entry["audit"].items() if k != "ids"})
+            row[generator].update({k: entry[k] for k in ("placements", "budget", "layouts")})
+    lock(out / "pool-audit.json", report)
+
+
+def evaluate(config, data, out, submission, submission_date, *, lock_only=False):
+    frozen, history = _training(config, data, out, submission, submission_date)
+    manifest, evidence = _lock_choices(config, data, out, frozen, history)
+    if lock_only:
+        return manifest["dates"]
+    comparison = _score(config, data, out, submission, manifest, evidence)
+    _audit(config, data, out, manifest, evidence)
+    require(frozen == read(out / "frozen.json"), "training state changed")
     return comparison

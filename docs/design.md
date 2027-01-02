@@ -23,7 +23,7 @@ The guided search first minimises the largest reader distance from 5–6, then t
 | Guided | 18,000 | 54 | Projected distance, then seeded order |
 | Neutral | 6,000 | 18 | Independent seeded order without feedback |
 
-These provisional limits divide the original 24,000 attempts and 72 layouts. Both initial and learned generators use the same limits. Neutral exploration receives the integer part of one quarter of the attempt budget and its own random stream derived from the configured seed. Each search stops at its own first limit. Unused capacity stays unused. A failed or backtracked placement still consumes an attempt.
+These frozen limits divide the original 24,000 attempts and 72 layouts. Both initial and learned generators use the same limits. Neutral exploration receives the integer part of one quarter of the attempt budget and its own random stream derived from the configured seed. Each search stops at its own first limit. Unused capacity stays unused. A failed or backtracked placement still consumes an attempt.
 
 In the private creator JSON, `search.generation.bank` lists the facts, topics, families, reader estimates and opening forecasts. Under `arms.guided` and `arms.neutral`, `opening` is the initial preference order, `starts` lists the actual starting indices, `attempts_by_fact` counts placement calls and `paths` records each completed layout in construction order. The placement digest covers every attempt, including rejected positions. Match `layout_ids` to `candidate_layouts` to identify the origins of a retained board.
 
@@ -41,7 +41,7 @@ The private trace makes the comparison reproducible.
 
 - `letter_values` follows the fact bank and then the letters within each word. Zero means known rivals all share that letter. A null value means no known rival.
 - Each arm's `steps` records depth, fact index, row, column, row increment and column increment before centring. Coordinates start at zero and can be negative. The corresponding character in `outcomes` is K for kept, B for blocked, R for backtracked or D for a duplicate fill. D is included in the backtracked total.
-- Each `routes` item follows the corresponding `layout_ids` item. The direct clues supply the highest-base starting set and one leading directed crossing per reader, or a missing reason. Exact ties use the first crossing in slot traversal order. The source of the best crossing may differ from the most accessible starting word. Neutral projections use the empty prior.
+- Each `routes` item follows the corresponding `layout_ids` item. The direct clues supply the highest-base starting set and one leading directed crossing per reader, or a missing reason. Exact ties use the first crossing in slot traversal order. The source of the best crossing may differ from the most accessible starting word. Neutral placement reports use a constant 0.5 base.
 - After wording and selection, the creator recomputes the plan for the chosen clues before play. In `dev.crossings.json`, compare `plan.routes` with `observed.routes`. The observation uses public submissions and newly confirmed letters only. It distinguishes a visible letter before a first attempt or retry, an unused letter, a target already solved and an unsolved source. Quitting supplies no extra retry. Checkpoint replay reconstructs retained layouts from the recorded coordinates and checks the predicted routes separately from the observed sequence.
 
 ### Changing one identifying detail
@@ -137,7 +137,7 @@ The learner consumes immutable sessions in canonical reader order. The synthetic
 
 ## Learning from attempted words
 
-The creator tags each candidate before play. The `accessibility-v2` rule reuses each attempted reader–word outcome in three views. Only the parent table determines the observation total. A miss followed by a successful retry contributes one success. An unreached word contributes nothing.
+The creator tags each candidate before play. The `accessibility-v3` rule reuses each attempted reader–word outcome in three views. Only the parent table determines the observation total. A miss followed by a successful retry contributes one success. An unreached word contributes nothing.
 
 | View | Grouping | Estimate |
 |---|---|---|
@@ -145,7 +145,7 @@ The creator tags each candidate before play. The `accessibility-v2` rule reuses 
 | Answer type | Headline exposure × ordinary term, given name, surname, work title or other entity | `(type successes + 4 × p) / (type attempts + 4)` |
 | Primary cue | Interest match × one identifying detail | `(cue successes + 4 × p) / (cue attempts + 4)` |
 
-The base estimate `b` is the arithmetic mean of those three numbers. A type can share evidence across interests. A cue can share evidence across wording styles. Each uses the current entry’s parent, so the same child counts can produce different estimates for different entries. An unseen parent starts at 0.5. A missing or unrecognised child inherits its parent exactly.
+The raw estimate is the arithmetic mean of those three numbers. The calibrated base `b` adjusts its remaining prior share as described below. A type can share evidence across interests. A cue can share evidence across wording styles. Each uses the current entry’s parent, so the same child counts can produce different estimates for different entries. An unseen parent starts at 0.5. A missing or unrecognised child inherits its parent exactly.
 
 For example, three successes in four attempts give a parent estimate of 0.625. With one success for the type and one failure for the cue, the child estimates are 0.7 and 0.5. The mean is about 0.6083. Reversing the outcomes gives 0.375, 0.3 and 0.5, averaging about 0.3917.
 
@@ -153,7 +153,7 @@ The creator recognises its own clue templates. The first supported cue wins in t
 
 The synthetic runner records the rule version and the selected board’s pre-play and updated estimates in each private checkpoint. Each view includes a key, success and failure counts, estimate and support label. Unsupported and unseen cases are separate. One to three observations are labelled sparse. Replay rebuilds the tags from the clue, answer, headline, topic and saved style, then checks both profiles. The learned tables contain only category counts. Historical flat counts are incompatible.
 
-The settings are provisional. These estimates describe attempts, which depend on the reader reaching a clue. The views overlap and cannot establish the causal effect of a cue. Changing selection in a fictional example establishes that feedback reaches the ranking code. Measuring improvement requires an independent evaluation.
+These estimates describe attempts, which depend on the reader reaching a clue. The views overlap and cannot establish the causal effect of a cue. Changing selection in a fictional example establishes that feedback reaches the ranking code. Measuring improvement requires an independent evaluation.
 
 ## Crossing assistance and recovery
 
@@ -188,8 +188,47 @@ The synthetic runner builds one `explanation` per round from the verified public
 
 The offline demo uses fabricated event and transfer templates with synthetic topic labels. The names, events and shifts in player scores are test inputs and observations on those inputs. They provide no estimate of human solving ability.
 
-## Earlier learning experiment
+## Forecast calibration
 
-The creator pools attempts by topic familiarity, headline visibility and clue style. A Beta(2,2) prior keeps an isolated success or miss from dominating the next choice. A reader who never reached a word provides no direct evidence of that word's difficulty.
+The group, type and cue estimates start at 0.5 when no outcomes are available. That makes headline answers and details outside a reader's interest equally accessible before any learning. The development replay showed systematic underprediction. On the original selected board, crossings contributed only 0.3125 above a base of four. The three readers solved six, eight and six.
 
-The paired runner compares initial and learned selection on the same candidates. It cannot measure the effect of changing generation. Its synthetic tests exercise recovery and evaluation separately from the development baseline. The revised creator has no held-out performance measurement.
+To retain the observed counts, adjust only the fraction of the raw mean still supplied by the prior. For group, type and cue counts `g, t, c`, compute
+
+~~~text
+share = 4/(4+g) * (1 + 4/(4+t) + 4/(4+c)) / 3
+b = raw + (anchor - 0.5) * share
+~~~
+
+Use 0.90 for recognised headline types except entities, 0.65 for headline entities, 0.80 for recognised details within the reader's interest and 0.20 for other recognised details. An unknown type keeps 0.50 as its anchor. The adjustment is equivalent to changing the prior mean of this query before smoothing its two child views. It adds no observations. Search, wording, ranking and explanations use this same base. The neutral placement reserve stays unguided.
+
+The development study compared the original prior, a uniform 0.75, an exposure rule, and two strengths of the typed rule. It also removed the crossing adjustment as a diagnostic. The frozen typed rule improved average absolute score error and attempted-word Brier score on both July and fictional panels. Event entities proved harder than most other headline answers. The crossing adjustment reduced July score error slightly while marginally increasing word-level error. Its initial coefficient stays at 0.25.
+
+Run `python tests/check_calibration.py --development` to compare the original and frozen forecasts on identical boards from both generators. The script fixes the boards and predictions before diagnostic play. It counts each distinct visible puzzle once per panel. Score error is forecast minus actual solves, including the effect of unattempted words on the final total. Brier score averages squared probability error over attempted words only. Smaller is better for both absolute error and Brier score.
+
+| Original generator, cold start | Boards | Original MAE | Revised MAE | Original Brier | Revised Brier |
+|---|---:|---:|---:|---:|---:|
+| July, seeds 1703 to 1705 | 57 | 3.040 | 0.638 | 0.229 | 0.052 |
+| July, seed 1706 | 30 | 2.790 | 0.760 | 0.228 | 0.065 |
+| Fictional events, seed 47 | 48 | 1.625 | 0.842 | 0.250 | 0.212 |
+| Fictional mixed reports, seed 47 | 139 | 3.062 | 0.898 | 0.218 | 0.072 |
+
+The revised forecast on the original July choice is 6.07, 7.135 and 6.07. With the same budget the new search retained 12 boards across four answer sets, down from 33 across eleven. Its selected board scored 7, 6 and 6 against 5.9225, 5.9225 and 5.3225. Two readers reached the target in both cases. Other seeds reuse stories. These checks measure development sensitivity and give no independent test dates.
+
+A separate comparison of six fictional five-round runs per policy reduced average absolute score error from 1.45 to 1.04. Across rounds two through five, error rose on three of the six runs. In a stress test made entirely of article details the revised forecast still overestimated by 1.71 words on average. It does not model early stopping. Treat the estimates as ranking heuristics.
+
+## Frozen four-way comparison
+
+The development defaults are seed 1703 and 24,000 attempted placements per generator. The analysis digest in `crossword/freeze.py` pins the reviewed creator and measurement sources and the plan in `runner.protocol()`. Each run additionally binds the exact configuration, Python version, complete engine, player policy and snapshot hashes. Fictional fixtures may use smaller budgets. A completed fifth round binds both states and the improvement log in `frozen.json`. Evaluation verifies all five checkpoints and both log copies before opening evaluation inputs.
+
+| Generator | Initial selector | Learned selector |
+|---|---|---|
+| Initial | A | C |
+| Learned | B | D |
+
+Each date has one pool per generator. Both selectors rank that exact pool. The six files under `choices/` named by day and generator contain search records, rankings and winners. The aggregate `evaluation.json` binds the six files, twelve choices and census IDs before the first play. Resume checks each lock and reconstructs the saved boards. Each arm receives fresh sessions, including repeated choices. Only D supplies final puzzles. Scores never feed back into selection or learning.
+
+Read `comparison.json` by matching the same date and reader. The primary contrast is D minus A. Count scores of five or six out of nine first. On equal hits, a smaller mean distance indicates smaller misses. Check the worst miss, each reader's mean gap, quits, unattempted entries and days with all three in range. B minus A and D minus C measure generation under fixed selectors. C minus A and D minus B measure selection on fixed pools. Keep ties, unchanged puzzles and regressions visible.
+
+After all twelve choices have been scored, audit every distinct visible puzzle per generator with new sessions. Match grid, positions, answers and clues independently of source identity. Record answer-set diversity separately. `pool-audit.json` gives denominators, budget use, valid yield and five overlapping rates for each date. They measure all three in range, at least two in range, any above six, any below five and any quit. Average dates equally. These plays supply no additional independent dates or delivery files.
+
+The offline rehearsal illustrates why the comparisons matter. A and D tied at three hits out of nine, while C reached six. The learned pools had a higher fraction of boards with all readers in range and a higher quit rate. A better pool can still produce a disappointing choice. These are fictional results.

@@ -7,8 +7,19 @@ from .observations import Session
 from . import recovery
 
 
-RULE = "accessibility-v2"
-WEIGHT = 4  # provisional parent strength, also the low-support reporting threshold
+RULE = "accessibility-v3"
+WEIGHT = 4  # parent strength and low-support reporting threshold
+ANCHORS = dict(headline=.90, entity=.65, own_detail=.80, other_detail=.20, unknown=.50)
+
+
+def anchor(tags):
+    """Exposure is a prior for a query, never a recorded success or a reader lookup."""
+    if tags.answer_type is None:
+        return ANCHORS["unknown"]
+    interest, exposure, _ = tags.group.split("/")
+    if exposure == "detail":
+        return ANCHORS[interest + "_detail"]
+    return ANCHORS["entity" if tags.answer_type == "headline/entity" else "headline"]
 
 
 def empty_state():
@@ -78,7 +89,15 @@ def accessibility(counts, tags):
     cue = view("cues", tags.cue)
     base = (parent if family["p"] == cue["p"] == parent
             else (parent + family["p"] + cue["p"]) / 3)
-    return dict(group=group, answer_type=family, cue=cue, base=base)
+    # Recenter just the prior still present in the three views. Each child
+    # inherits only 4/(4+n_child) of the parent. Preserve the raw estimates.
+    def remaining(view):
+        return WEIGHT / (WEIGHT + sum(view["counts"]))
+
+    share = remaining(group) * (1 + remaining(family) + remaining(cue)) / 3
+    start = anchor(tags)
+    return dict(group=group, answer_type=family, cue=cue, raw=base,
+                anchor=start, prior_share=share, base=base + (start - .5) * share)
 
 
 def profile(counts, board):

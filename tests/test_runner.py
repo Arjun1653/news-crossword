@@ -100,17 +100,103 @@ class LearningTests(TestCase):
             self.assertEqual(resumed, runner.train(cfg, data, out, release))
             other = data / "runs" / "other"
             self.assertEqual(resumed, runner.train(cfg, data, other, other / "submission"))
+            for step in range(1, 6):
+                path = f"rounds/{step}.json"
+                a, b = (runner.read(folder / path)["content"] for folder in (out, other))
+                for field in ("after", "ranking", "puzzle", "observations", "contributions"):
+                    self.assertEqual(a[field], b[field])
+            missing = other / "rounds/3.json"
+            missing.unlink()
+            with (patch.object(runner, "prepare", side_effect=AssertionError("regenerated")),
+                  self.assertRaisesRegex(ValueError, "missing earlier")):
+                runner.train(cfg, data, other, other / "submission")
             self.assertEqual(len((release/"improvement.jsonl").read_text().splitlines()), 5)
             with self.assertRaises(ValueError):
                 runner.train(replace(cfg, seed=40), data, out, release)
             frozen = (out/"frozen.json").read_bytes()
             with self.assertRaises(ValueError):
                 runner.evaluate(cfg, data, out, release, "2010-01-11")
-            results = runner.evaluate(cfg, data, out, release, cfg.submission)
+            def evaluate(**kwargs):
+                return runner.evaluate(cfg, data, out, release, cfg.submission, **kwargs)
+
+            day = data / (cfg.evaluation[-1] + ".json")
+            previous = day.read_bytes()
+            day.unlink()
+            with self.assertRaises(FileNotFoundError):
+                evaluate()
+            day.write_bytes(previous)
+            with (patch.object(runner, "play_all", side_effect=AssertionError("early play")),
+                  patch.object(runner, "prepare", wraps=original) as search):
+                plan = evaluate(lock_only=True)
+                self.assertEqual(search.call_count, 6)
+                self.assertEqual(set(plan), set(cfg.evaluation))
+                for choices in plan.values():
+                    self.assertEqual(set(choices["initial"]["ids"]), {"A", "C"})
+                    self.assertEqual(set(choices["learned"]["ids"]), {"B", "D"})
+                self.assertFalse((out / "evaluation").exists())
+                for path in (out / "choices/3-learned.json", out / "evaluation.json",
+                             out / "frozen.json", release / "improvement.jsonl", day):
+                    saved = path.read_bytes()
+                    path.write_bytes(b"{}")
+                    with self.assertRaises(ValueError):
+                        evaluate()
+                    path.write_bytes(saved)
+                path = out / "choices/1-initial.json"
+                saved = path.read_bytes()
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "Missing lock"):
+                    evaluate()
+                path.write_bytes(saved)
+                self.assertEqual(search.call_count, 6)
+
+            score = runner.trial
+            def stop(board, pool, name, date):
+                if name == "B-2":
+                    raise InterruptedError
+                return score(board, pool, name, date)
+
+            with patch.object(runner, "trial", stop), self.assertRaises(InterruptedError):
+                evaluate()
+            self.assertFalse((out / "audit").exists())
+            self.assertFalse(list(release.glob("*.json")))
+            partial = list((out / "evaluation").glob("*.json"))
+            self.assertEqual(len(partial), 6)
+
+            def snapshot():
+                return {p: p.read_bytes() for p in out.rglob("*") if p.is_file()
+                        and "audit" not in p.parts and p.name != "pool-audit.json"}
+
+            audit = runner._audit
+            def isolated(*args):
+                self.assertEqual(len(list((out / "evaluation").glob("*.json"))), 12)
+                before = snapshot()
+                audit(*args)
+                self.assertEqual(snapshot(), before)
+
+            with (patch.object(runner, "prepare", side_effect=AssertionError("regenerated")),
+                  patch.object(runner, "trial", wraps=score) as calls,
+                  patch.object(runner, "_audit", isolated)):
+                results = evaluate()
+                self.assertEqual(calls.call_count, 6)
             self.assertEqual(len(results["pairs"]), 9)
+            for arm in "ABCD":
+                self.assertEqual(results["totals"][arm]["total"], 9)
+            report = runner.read(out / "pool-audit.json")
+            for i, (date, arms) in enumerate(results["results"].items(), 1):
+                for name, labels in (("initial", "AC"), ("learned", "BD")):
+                    entry = plan[date][name]
+                    self.assertEqual(report["dates"][date][name]["n"], entry["audit"]["unique"])
+                    for arm in labels:
+                        self.assertEqual(arms[arm]["pool"], entry["pool"])
+                        self.assertEqual(arms[arm]["candidate"], entry["ids"][arm])
+                delivered = runner.read(release / f"final-{i}.json")
+                self.assertEqual(delivered["plays"], arms["D"]["plays"])
+                self.assertEqual(delivered, runner.verified(out / "evaluation" / f"final-{i}.json")["puzzle"])
             self.assertEqual(frozen, (out/"frozen.json").read_bytes())
             self.assertEqual(len(list(release.glob("*.json"))), 3)
-            self.assertEqual(runner.evaluate(cfg, data, out, release, cfg.submission), results)
+            with (patch.object(runner, "play_all", side_effect=AssertionError("played twice")),
+                  patch.object(runner, "write", side_effect=AssertionError("overwrote evidence"))):
+                self.assertEqual(evaluate(), results)
             final = runner.read(release/"final-1.json")
             validate(final)
             final["words"][0]["row"] += 1

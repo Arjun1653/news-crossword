@@ -78,11 +78,11 @@ class Accessibility(TestCase):
             self.assertEqual(row["answer_type"]["p"], family)
             self.assertEqual(row["cue"]["p"], .5)
             self.assertEqual(row["cue"]["support"], "sparse")
-            self.assertAlmostEqual(row["base"], base)
+            self.assertAlmostEqual(row["raw"], base)
             fallback = accessibility(counts, Features(tags.group, "headline/work", None))
             self.assertEqual(fallback["answer_type"]["support"], "unseen")
             self.assertEqual(fallback["cue"]["support"], "unsupported")
-            self.assertEqual(fallback["base"], p)
+            self.assertEqual(fallback["raw"], p)
             # The same observed child must shrink to a different, unseen parent.
             other = accessibility(counts, tags._replace(group="own/headline/indirect"))
             self.assertEqual(other["group"]["p"], .5)
@@ -110,7 +110,7 @@ class Accessibility(TestCase):
             self.assertEqual(row["group"]["p"], p)
             self.assertEqual(row["answer_type"]["p"], family)
             self.assertEqual(row["cue"]["p"], cue)
-            self.assertAlmostEqual(row["base"], (p + family + cue)/3)
+            self.assertAlmostEqual(row["raw"], (p + family + cue)/3)
 
     def test_unattempted_and_unsupported_do_not_create_child_counts(self):
         board = with_clues(comb(), ("Surname of actor Vera", "Tune", "Home", "Route"))
@@ -142,7 +142,7 @@ class Accessibility(TestCase):
             original = deepcopy(counts)
             result = rank(variants, [], counts)
             self.assertEqual(result[0]["id"], winner)
-            self.assertAlmostEqual(result[0]["predicted"]["sports_fan"], 25/12, places=14)
+            self.assertAlmostEqual(result[0]["predicted"]["sports_fan"], 25/12 + .4 * (1 + 1 + .5)/9, places=14)
             self.assertEqual(counts, original)
 
     def test_version_and_impossible_counts_rejected(self):
@@ -179,7 +179,8 @@ class Accessibility(TestCase):
             self.assertEqual(evidence["version"], RULE)
             self.assertEqual(evidence["before"], profile({}, calls[0]))
             self.assertEqual(len(evidence["before"]), 24)
-            self.assertEqual({r["base"] for r in evidence["before"].values()}, {.5})
+            self.assertEqual({r["raw"] for r in evidence["before"].values()}, {.5})
+            self.assertEqual({r["base"] for r in evidence["before"].values()}, {.65})
             self.assertNotEqual(evidence["after"], evidence["before"])
             for stage, field, value in (("before", "key", "own/role"), ("after", "p", -1)):
                 altered = deepcopy(record)

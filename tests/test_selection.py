@@ -37,9 +37,9 @@ class Selection(TestCase):
     def test_verified_feedback_reverses_two_complete_layouts(self):
         a, b, boards, entries = layouts()
         self.assertEqual(len(boards), 2)
-        self.assertEqual(feedback(True)[0]["groups"], feedback(False)[0]["groups"])
+        self.assertEqual(feedback(True, single=True)[0]["groups"], feedback(False, single=True)[0]["groups"])
         for reverse, expected in ((False, a), (True, b)):
-            state, refs = feedback(reverse)
+            state, refs = feedback(reverse, single=True)
             prior = deepcopy(state)
             comparison = compare_selectors(boards, entries, state, history=refs)
             choice = comparison["selection"]
@@ -56,7 +56,7 @@ class Selection(TestCase):
                 self.assertGreater(gains["sports_fan"], 0)
                 self.assertLess(gains["entertainment_fan"], 0)
             self.assertAlmostEqual(choice["current"]["margin"]["advantage"]["worst_distance"],
-                                   .083981481481 if reverse else .037708333333)
+                                   .044004938272 if reverse else .036885493827)
             evidence = comparison["evidence"]
             self.assertEqual(evidence["prior_attempts"], refs)
             self.assertEqual(set(evidence["effects"]), {candidate_id(b), candidate_id(expected)})
@@ -79,14 +79,17 @@ class Selection(TestCase):
         for board in pair.values():
             self.assertEqual(set(board.entries), set(entries))
         for retries, targets in (([0, 6], 2), ([6, 0], 1)):
-            state = history([12, 3], [12, 3])
+            state = history([11, 3], [11, 3])
             state["retries"]["distinguishing"] = retries
             result = compare_selectors(pair, entries, state)
             winner = result["ranking"][0]
             self.assertEqual(len({e["target"] for e in winner["edges"] if e["value"]}), targets)
-            base = Fraction(14, 19)
+            # ROLE and GOAL are ordinary terms, six entries have no type.
+            base, ordinary = Fraction(13, 18), Fraction(146, 180)
             coefficient = Fraction(2 + retries[0], 20)
-            expected = 8*base + targets*coefficient*base*(1-base)
+            expected = 6*base + 2*ordinary + coefficient * base * (1-ordinary)
+            if targets == 2:
+                expected += coefficient * ordinary * (1-base)
             for estimate in winner["predicted"].values():
                 self.assertAlmostEqual(estimate, float(expected), places=14)
             self.assertIsNone(result["evidence"]["prior_attempts"])

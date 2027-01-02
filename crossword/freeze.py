@@ -41,8 +41,23 @@ def development_only(config):
             "reserved date cannot be used for development")
 
 
-def legacy_only(config):
-    # Keep the two-way experiment runnable on fixtures. It cannot implement
-    # the revised protocol, even with a fresh ID.
-    require((TRAINING | HOLDOUT).isdisjoint((config.development, *config.training, *config.evaluation)),
-            "legacy runner cannot use the reserved split. Use baseline for development")
+def rehearsal_only(config):
+    require((TRAINING | HOLDOUT | {DEVELOPMENT}).isdisjoint(
+        (config.development, *config.training, *config.evaluation)),
+        "rehearsal cannot use the reserved split. Use baseline for development")
+    dates = (*config.training, *config.evaluation)
+    require(dates == tuple(sorted(dates)), "expected chronological training then evaluation")
+
+
+# Pin the reviewed creator and analysis independently of local fixture dates.
+# The run manifest additionally binds the full engine.
+ANALYSIS = "867fd19834ef5df9f8368d698e2de216b61b8c5b7356e62e62dcc9f8eeae76af"
+
+
+def analysis_lock(source, plan):
+    files = {k: v for k, v in source.items() if k.startswith("creator/") or k in {
+        "learning.py", "recovery.py", "engine.py", "news.py", "evaluation.py",
+        "explanation.py", "validation.py", "observations.py"}}
+    identity = digest(dict(files=files, plan=plan))
+    require(identity == ANALYSIS, "frozen creator or analysis settings changed")
+    return identity

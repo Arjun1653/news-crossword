@@ -30,13 +30,16 @@ def bank():
     return [replace(e, clue=label(i)) for i, e in enumerate(fixture())]
 
 
-def feedback(reverse=False):
+def feedback(reverse=False, *, single=False):
     # Same number of successes, misses, readers and words. Only the successful
     # category changes. Avoid a new crossing after the last unsuccessful move.
     board = with_clues(comb(), [label(0), label(2), label(1), label(3)])
     moves = ([("2D", "NEST"), ("3D", "ROAD"), ("1D", ""), ("1A", "")] if reverse else
              [("1A", "SINGER"), ("1D", "SONG"), ("2D", ""), ("3D", "")])
-    sessions = observe(board, public(moves, 2))
+    if single:
+        # A single hit leaves both calibrated alternatives below the target.
+        moves[1] = (moves[1][0], "")
+    sessions = observe(board, public(moves, 1 if single else 2, quit_sports=single))
     state, _, _, report = update({}, board, sessions, opportunities(board, []))
     return state, contributions(1, board, sessions, report)
 
@@ -85,9 +88,12 @@ class Generation(TestCase):
         expected = []
         for name in LIMITS:
             topic = name.removesuffix("_fan")
-            placed = 5 if topic == "sports" else 1
-            mean = sum(5 if e.article.topic == topic else 1 for e in allowed) / (6*len(allowed))
-            score = placed + 2*mean
+            def expected_base(e):
+                hits = 8 if e.article.topic == topic else 0
+                prior = .65 if e.clue.startswith("Winner") else .90
+                return (hits + 4 * prior) / 12
+            placed = sum(expected_base(entries[i]) for i in sports)
+            score = placed + 2 * sum(map(expected_base, allowed)) / len(allowed)
             expected.append(max(5-score, 0, score-6))
         self.assertAlmostEqual(key[0], max(expected))
         self.assertAlmostEqual(key[1], sum(expected))
@@ -105,7 +111,8 @@ class Generation(TestCase):
             detail = guide([1], {1}, set())
             self.assertEqual(detail < ordinary, prefer_detail)
             if prefer_detail:
-                self.assertAlmostEqual(guide.opening[1]["projected"]["sports_fan"], .5 + 7*.9)
+                self.assertAlmostEqual(guide.opening[1]["projected"]["sports_fan"],
+                                       .2 + 7 * (13 * .93 + 11 * .98) / 24)
 
     def test_full_bounds_neutral_identity_and_unused_capacity(self):
         traces = []

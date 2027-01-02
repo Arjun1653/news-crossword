@@ -25,7 +25,7 @@ def preflight(config, root):
 def main():
     parser = argparse.ArgumentParser(prog="python -m crossword")
     parser.add_argument("command", choices=["preflight", "collect", "create", "probe-player",
-                                            "audit-player", "dev", "baseline", "train", "evaluate"])
+                                            "audit-player", "dev", "baseline", "train", "lock-evaluation", "evaluate"])
     parser.add_argument("--run-id")
     parser.add_argument("--submission-date")
     parser.add_argument("--sources", type=Path, default=Path("config/development.sources.json"))
@@ -68,7 +68,8 @@ def main():
             if args.command == "train":
                 result = runner.train(config, args.data, out, submission)
             else:
-                result = runner.evaluate(config, args.data, out, submission, args.submission_date)
+                result = runner.evaluate(config, args.data, out, submission, args.submission_date,
+                                         lock_only=args.command == "lock-evaluation")
         print(json.dumps(result, indent=2))
     except (OSError, ValueError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)
