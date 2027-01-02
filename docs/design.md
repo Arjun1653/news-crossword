@@ -271,4 +271,24 @@ A hit means five or six solves, even if the reader quit. Mean gap measures dista
 
 **Learning within P3.4d.** Across all three verification sequences A/B/C/D scored 18/19/17/21 out of 27. D beat A only on 53. The gain on that sequence outweighed losses on 41 and 67. On the earlier, familiar rehearsal A/B/C/D scored 3/3/9/9. On the separate July development replay P3.4d predicted 6.155, 6.17 and 5.555 and scored 6, 6 and 5. Each version selected its own board.
 
-**Exploratory diversity check.** Hold each P3.4d training history fixed and disable rotation only during evaluation. The neutral placement traces remained identical. Across the nine reserved dates, disabling rotation raised the sum of daily distinct answer sets from 451 to 473, raised hits from 21 to 23 and reduced quits from eight to four. Development moved in the same direction, from 292 to 295 sets, 15 to 17 hits and seven to four quits. These retrospective results suggest testing a different generation policy on fresh data. They have not been used to change the pinned policy. The small number of related fictional dates limits any claim of improvement.
+**Exploratory diversity check.** Hold each P3.4d training history fixed and disable rotation only during evaluation. The neutral placement traces remained identical. Across the nine reserved dates, disabling rotation raised the sum of daily distinct answer sets from 451 to 473, raised hits from 21 to 23 and reduced quits from eight to four. Development moved in the same direction, from 292 to 295 sets, 15 to 17 hits and seven to four quits. This comparison answers what would happen if we changed generation after training. Changing it from the first round also changes the evidence the creator learns from.
+
+## Policy freeze
+
+We chose **P3.4d with rotation enabled** for the five-round run. The decision keeps the reviewed creator and reader rules, seed 1703, the 18,000 guided and 6,000 neutral placement budgets, and the four-way evaluation protocol. The learning rule stays fixed while the evidence counts update automatically after each training day.
+
+To check the rotation decision, we replayed the same fictional sequences from empty counts with rotation enabled or disabled throughout training and evaluation. Both versions used the same reports, player and search limits. These are retrospective checks on familiar scenarios. The table shows the fully learned system D on sequences 41, 53 and 67.
+
+| Across nine fictional dates | P3.4d | Rotation disabled throughout |
+|---|---:|---:|
+| Reader scores of five or six | 21/27 | 21/27 |
+| Total words outside the target range, summed over readers | 6 | 8 |
+| Quits | 8 | 8 |
+| Unattempted entries | 2 | 2 |
+| Dates with all three readers in range | 4/9 | 6/9 |
+
+Disabling rotation helped on the two development sequences, raising hits from 15 to 17 out of 18. On the three sequences above it produced more dates with all readers in range. Both policies tied on individual hits, our primary score, and P3.4d had smaller misses. The earlier 23/27 depended on keeping the original training history. These few related scenarios cannot establish how either policy performs on unseen news.
+
+**Quit estimates are approximate.** The model expected about 1.38 quits across the 27 P3.4d sessions above. We observed eight. All eight ended with consecutive blanks after successful guesses. Six readers reached the last entry and four still scored five. The uniform ordering assumption understates this clustering. Removing only the explicit quit tie-break changed none of the 25 training and 60 evaluation choices across the five P3.4d sequences. Stopping still affects the earlier probability of reaching the target. Report actual quits, unattempted entries and target hits separately.
+
+For the official comparison, run training once from empty state, freeze the learned counts after round five and lock all evaluation choices before play. Report the initial and learned results, including ties and regressions. Reopen the policy only for a documented correctness, information leak or compliance defect. Scores alone cannot justify tuning or rerunning the experiment.

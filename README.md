@@ -6,6 +6,8 @@ This Python project investigates that question using a creator, three fixed read
 
 [Design and evaluation plan](docs/design.md)
 
+**Experiment status.** The [P3.4d creator policy is frozen](docs/design.md#policy-freeze). During training, only the evidence collected from public attempts can change the creator's learned state. The reader and referee stay fixed. The comparisons below use fictional reports or the July development snapshot. The official five-round run and unseen evaluation are still pending.
+
 ## Run locally
 
 Use Python 3.11 or newer from the repository root. The engine uses the standard library. Run the offline tests first. They include a five-round rehearsal, interruption and recovery, and four-way evaluation on synthetic stories.
