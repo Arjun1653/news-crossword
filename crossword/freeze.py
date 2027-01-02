@@ -13,6 +13,14 @@ SEED = 1703
 DEVELOPMENT = "2024-07-15"
 TRAINING = frozenset(f"2026-12-{day}" for day in range(14, 19))
 HOLDOUT = frozenset(("2026-12-31", "2027-01-01", "2027-01-02"))
+OFFICIAL = contracts.Config(DEVELOPMENT, tuple(sorted(TRAINING)), tuple(sorted(HOLDOUT)),
+                            "2027-01-03", "extractive", SEED, 24000)
+# Digest of the reviewed date -> snapshot SHA-256 map, independent of all runs.
+TRAINING_DIGEST = "eab93d4c6e087166d7d5e83b0a3b00c3ba8d092688235fda1b437a4306e20828"
+
+
+def official_training_only(config):
+    require(config == OFFICIAL, "official training requires the exact approved split and settings")
 
 
 def player_lock(source):

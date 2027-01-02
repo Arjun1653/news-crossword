@@ -23,16 +23,20 @@ def preflight(config, root):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="python -m crossword")
+    parser = argparse.ArgumentParser(prog="python -m crossword", allow_abbrev=False)
     parser.add_argument("command", choices=["preflight", "collect", "create", "probe-player",
                                             "audit-player", "dev", "baseline", "train", "lock-evaluation", "evaluate"])
     parser.add_argument("--run-id")
+    parser.add_argument("--official-training", action="store_true",
+                        help="train only on the approved five locked snapshots")
     parser.add_argument("--submission-date")
     parser.add_argument("--sources", type=Path, default=Path("config/development.sources.json"))
     parser.add_argument("--config", default="config/run.json")
     parser.add_argument("--data", type=Path, default=Path("data"))
     args = parser.parse_args()
     try:
+        if args.official_training and (args.command != "train" or args.submission_date is not None):
+            raise ValueError("--official-training is for train only, without --submission-date")
         if args.command == "probe-player":
             from .player_probe import show
             show()
@@ -66,7 +70,8 @@ def main():
             out = runner.run_path(Path("runs"), args.run_id)
             submission = out / "submission"
             if args.command == "train":
-                result = runner.train(config, args.data, out, submission)
+                result = runner.train(config, args.data, out, submission,
+                                      official=args.official_training)
             else:
                 result = runner.evaluate(config, args.data, out, submission, args.submission_date,
                                          lock_only=args.command == "lock-evaluation")

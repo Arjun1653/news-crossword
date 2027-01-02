@@ -3,6 +3,8 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/lock_evaluation.py
+!/score_evaluation.py
 !/pyproject.toml
 !/config/
 !/config/run.json

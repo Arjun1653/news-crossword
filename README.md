@@ -6,7 +6,7 @@ This Python project investigates that question using a creator, three fixed read
 
 [Design and evaluation plan](docs/design.md)
 
-**Experiment status.** The [P3.4d creator policy is frozen](docs/design.md#policy-freeze). During training, only the evidence collected from public attempts can change the creator's learned state. The reader and referee stay fixed. The comparisons below use fictional reports or the July development snapshot. The official five-round run and unseen evaluation are still pending.
+**Experiment status.** The [P3.4d creator policy is frozen](docs/design.md#policy-freeze). Five official training rounds are complete. Only observable gameplay changed the creator's evidence counts. The reader and referee stayed fixed. All twelve locked decisions have been scored and the separate pool audit is complete.
 
 ## Run locally
 
@@ -148,7 +148,45 @@ python -m crossword lock-evaluation --config fictional.json --data fiction --run
 python -m crossword evaluate --config fictional.json --data fiction --run-id rehearsal --submission-date 2010-01-10
 ~~~
 
-Resume by repeating the same command with the same inputs. Inspect `runs/rehearsal/comparison.json` for the four configurations and `pool-audit.json` for the separate census. Only D supplies the three final puzzles in the run's private submission folder. The rehearsal runner refuses the reserved project dates. The revised creator has no official training or held-out results yet.
+Resume by repeating the same command with the same inputs. Inspect `runs/rehearsal/comparison.json` for the four configurations and `pool-audit.json` for the separate census. Only D supplies the three final puzzles in the run's private submission folder. The rehearsal runner refuses the reserved project dates.
+
+### Official training
+
+This command requires the exact private snapshots for 14–18 December 2026 and the approved `config/run.json`. The earlier implementation used these dates for regression. The revised run started with empty evidence. Use the fictional rehearsal above to exercise the workflow without private inputs.
+
+~~~sh
+python -B -m crossword train --config config/run.json --run-id adaptive-v2 --official-training
+~~~
+
+The flag applies to training only. Both evaluation commands remain restricted to rehearsals. Keep the engine, Python version and input files unchanged. After an interruption, repeat the same command with the same ID. It checks the manifest, pre-play commitments and completed rounds before continuing. A completed run verifies the freeze without new games. Investigate any mismatch before proceeding.
+
+Within the private run directory, `selections/` records each choice before play. Each `rounds/<n>.json` contains the export under `content.puzzle` and the decision and update evidence alongside it. The five entries in `improvement.jsonl` match the copy in the run's own `submission/` directory. `frozen.json` binds both states to the manifest, rounds and log.
+
+The readers scored five or six in 10 of 15 training sessions. Two sessions ended at the miss limit, including one with five solves. The training scores alone cannot establish improvement on unseen dates.
+
+### Lock the official evaluation before play
+
+This step requires the verified private training run and the three reviewed snapshots. The separate launcher keeps the trained package byte-identical. From the repository root, run
+
+~~~sh
+python -B lock_evaluation.py --run-id adaptive-v2 --submission-date 2027-01-03
+~~~
+
+Before search, the launcher checks the training freeze, dates and hashes of all three inputs. A and C share the initial generator's pool. B and D share the learned generator's pool. The engine records both rankings, the choices and every distinct visible board ID for the later census. The private `choices/commit.json` binds the aggregate `evaluation.json` manifest. An interrupted lock can resume with the same command. Repeating a complete lock before scoring checks it without generating new pools or playing any puzzles.
+
+The dated inputs came from The Guardian, The Indian Express and India Today. Coverage varied by day. We expanded the first and third dates after the initial reports yielded too few usable facts. Before generation we excluded a flagged article ending, a political designation mistaken for a personal name and a headline typo that carried into the clue. The same reviewed news was used in all four conditions on each date. These dates have now been scored. Keep article text and experiment records private.
+
+### Score or verify the official comparison
+
+This command requires the original private run and the exact pre-play commitment. Once scoring has started, use this command for recovery or verification.
+
+~~~sh
+python -B score_evaluation.py --run-id adaptive-v2 --submission-date 2027-01-03
+~~~
+
+The launcher verifies the training freeze, source fingerprints, rankings and complete lock before play. It resumes from saved decisions and completed audit pools. A completed run verifies without new games. Preserve the files and investigate any mismatch.
+
+Within the private run, `comparison.json` records all 36 reader results and five paired comparisons. Only D supplies `submission/final-1.json` through `final-3.json`. After those files are fixed, the runner audits every distinct visible board in each pool with fresh readers. The 171 diagnostic sessions in the 57-board census are separate from the nine official D sessions. See `pool-audit.json` for the equally weighted date averages.
 
 ### Compare creator versions
 

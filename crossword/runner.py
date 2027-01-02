@@ -9,7 +9,7 @@ import re
 from time import perf_counter
 from uuid import uuid4
 
-from . import recovery
+from . import freeze, recovery
 from .contracts import LIMITS, day
 from .creator.crossings import opportunities, project, routes
 from .creator.generation import allocation, verify_search
@@ -246,18 +246,41 @@ def verified(path):
     return value
 
 
-def rehearsal_run(config, out, submission):
-    rehearsal_only(config)
+def _training_inputs(config, data, out, submission, official, *, verify=False):
+    """Authorise the mode before opening any snapshot or creating output."""
+    require(type(official) is bool, "expected an explicit training mode")
+    if official:
+        freeze.official_training_only(config)
+        kind = "official-training-v2"
+    else:
+        rehearsal_only(config)
+        kind = "four-way-v2"
     run_path(out.parent, out.name)
     require(submission.resolve() == (out / "submission").absolute(),
             "submission must be inside this run")
+    names = {f"{i}.json" for i in range(1, 6)}
+    for folder in (out / "rounds", out / "selections"):
+        require(folder.resolve() == folder.absolute(), "redirected training directory")
+        require(all(p.name in names and not p.is_symlink() for p in folder.glob("*.json")),
+                "unexpected training record")
     path = out / "manifest.json"
-    if out.exists() and any(out.iterdir()):
+    if verify:
+        require((out / "frozen.json").is_file(), "complete training before evaluation")
+    if verify or (out.exists() and any(out.iterdir())):
         prior = read(path) if path.is_file() and not path.is_symlink() else None
-        require(isinstance(prior, dict) and prior.get("kind") == "four-way-v2"
+        require(isinstance(prior, dict) and prior.get("kind") == kind
                 and isinstance(prior.get("started"), str),
                 "directory belongs to another run. Use a fresh ID")
         verified(path)
+    if official:
+        for date in config.training:
+            snapshot = data / f"{date}.json"
+            require(snapshot.resolve() == snapshot.absolute(), "redirected training snapshot")
+    inputs = fingerprint(config, data, config.training)
+    if official:
+        require(digest(inputs["snapshots"]) == freeze.TRAINING_DIGEST,
+                "official training snapshots differ from the reviewed inputs")
+    return dict(inputs, kind=kind)
 
 
 def _frozen(out, manifest, counts, logs):
@@ -280,6 +303,8 @@ def _resume(path, i, date, counts, config, history, previous):
     locked = path.parent.parent / "selections" / path.name
     require(locked.is_file() and not locked.is_symlink(), "missing pre-play selection lock")
     record = read(path)
+    require(isinstance(record, dict) and isinstance(record.get("content"), dict)
+            and "digest" in record, "damaged checkpoint")
     commitment = read(locked)
     require(isinstance(commitment, dict), "invalid pre-play selection lock")
     result = checkpoint(record, i, date, counts, config, history=history, commitment=commitment,
@@ -288,10 +313,8 @@ def _resume(path, i, date, counts, config, history, previous):
     return result
 
 
-def train(config, data, out, submission):
-    rehearsal_run(config, out, submission)
-    manifest = fingerprint(config, data, config.training)
-    manifest["kind"] = "four-way-v2"
+def train(config, data, out, submission, *, official=False):
+    manifest = _training_inputs(config, data, out, submission, official)
     path = out / "manifest.json"
     manifest["started"] = read(path)["started"] if path.exists() else now()
     manifest = sealed(manifest)
@@ -310,6 +333,10 @@ def train(config, data, out, submission):
                     "missing earlier checkpoint")
             start = perf_counter()
             pool, candidates, boards, stats = prepare(config, date, data, generation_state=counts)
+            if official:
+                snapshot = data / f"{date}.json"
+                require(sha256(snapshot.read_bytes()).hexdigest() == manifest["snapshots"][date],
+                        "training snapshot changed before play")
             comparison = compare_selectors(boards, candidates, counts, history=history)
             selection = comparison["selection"]
             board = boards[selection["selected"]]
@@ -342,7 +369,7 @@ def train(config, data, out, submission):
         counts, log = _resume(path, i, date, counts, config, history, previous)
         logs.append(log)
     current = fingerprint(config, data, config.training)
-    require(manifest == sealed(dict(current, kind="four-way-v2", started=manifest["started"])),
+    require(manifest == sealed(dict(current, kind=manifest["kind"], started=manifest["started"])),
             "training inputs changed before freeze")
     lock(out / "frozen.json", _frozen(out, manifest, counts, logs))
     _logs(out, submission, logs, restore=True)
@@ -350,13 +377,11 @@ def train(config, data, out, submission):
                  changed=x["selection"]["changed"]) for x in logs]
 
 
-def _training(config, data, out, submission, submission_date):
-    rehearsal_run(config, out, submission)
-    require(submission_date == config.submission, "submission day differs from the locked split")
-    require((out / "frozen.json").is_file(), "complete training before evaluation")
+def verify_training(config, data, out, submission, *, official=False):
+    """Read-only checkpoint replay. No evaluation inputs or player calls."""
+    current = _training_inputs(config, data, out, submission, official, verify=True)
     manifest = read(out / "manifest.json")
-    current = fingerprint(config, data, config.training)
-    require(manifest == sealed(dict(current, kind="four-way-v2", started=manifest["started"])),
+    require(manifest == sealed(dict(current, started=manifest["started"])),
             "training inputs changed")
     counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):
@@ -501,7 +526,8 @@ def _audit(config, data, out, manifest, evidence):
 
 
 def evaluate(config, data, out, submission, submission_date, *, lock_only=False):
-    frozen, history = _training(config, data, out, submission, submission_date)
+    require(submission_date == config.submission, "submission day differs from the locked split")
+    frozen, history = verify_training(config, data, out, submission)
     manifest, evidence = _lock_choices(config, data, out, frozen, history)
     if lock_only:
         return manifest["dates"]
