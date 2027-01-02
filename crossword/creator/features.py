@@ -62,13 +62,13 @@ _CUES = (
     ("person", rf"^(?:Surname|First name|Given name) of (?:(?:{_ROLE}) )?{CAP}\b"
                rf"|^{CAP}(?:['’]s (?:first name|given name|surname|new club)"
                rf"| who (?:directed|plays|moved)|, (?:star|subject) of)"
-               rf"|^Job {CAP} takes at |^Destination for {CAP} {CAP}"
+               rf"|^Job {CAP} takes at |^Destination for {CAP} {CAP}|\(given name {CAP}\)"
                rf"|\bstarring {CAP}\b|\b(?:title decider|final) featuring {CAP}\b"
                rf"|{CAP} {CAP} biopic\b"
                rf"|^Starring part for {CAP} {CAP}|\bto {CAP} {CAP}['’]s "
-               rf"|^Title decider that {CAP} {CAP} left "),
+               rf"|^Title decider that {CAP} {CAP} left\b"),
     ("team", rf"^(?:New (?:manager|coach) at |Side that (?:beat|defeated) |"
-             rf"(?:Team|Side) beaten \S+ by ){CAP}\b"),
+             rf"(?:Team|Side) beaten (?:\S+ )?by ){CAP}\b"),
     ("event", rf"^(?:Winner of the |Host of the |Runner-up in the |\S+ winner of the )"
               rf"|\b{CAP} (?:Cup|Open|Festival|Championships?|Games|final)\b"),
     ("place", rf"\b(?:near |factory in |shops in |till in |growth in |slowed in |"
@@ -92,6 +92,11 @@ KEYS = {
 
 def primary_cue(clue):
     return next((name for name, pattern in _CUES if re.search(pattern, clue)), None)
+
+
+def warning_pattern(entry):
+    return "/".join((entry.style, answer_type(entry) or "unknown",
+                     primary_cue(entry.clue) or "unknown"))
 
 
 def features(entry, persona):

@@ -1,5 +1,6 @@
 """Construct short clues from attested relations, titles and word senses."""
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 import re
 
 from ..clues import ascii_text, leaks, tokens
@@ -53,6 +54,23 @@ def anchors(title, answer):
     return found
 
 
+@dataclass(frozen=True)
+class CueEdit:
+    """One optional span and the identifying details that must survive it."""
+    kind: str
+    value: str
+    fragment: str
+    retained: tuple[str, ...]
+
+    def shorten(self, clue):
+        if clue.count(self.fragment) != 1 or self.value not in self.fragment:
+            raise ValueError("invalid_cue_span")
+        short = clue.replace(self.fragment, "", 1).strip()
+        if not short or not self.retained or not all(x in short for x in self.retained):
+            raise ValueError("missing_identifier")
+        return short[:1].upper() + short[1:]
+
+
 def senses(article):
     title = article.title
     for term in dict.fromkeys(tokens(title)):
@@ -66,9 +84,11 @@ def senses(article):
             continue
         direct = render(term, title, cues, sense.definition)
         indirect = None
-        if (len(cues[0]) > 3 and len(cues) > 1 and cues[0] not in {"Christmas", "Great Britain"}
-                and cues[1] in direct):
-            indirect = f"{sense.definition} ({cues[0]})"
+        if (len(cues[0]) > 3 and len(cues) == 2 and cues[0] not in {"Christmas", "Great Britain"}
+                and direct.endswith(f"({cues[0]}, {cues[1]})")):
+            indirect = CueEdit("context", cues[1], f", {cues[1]}", (cues[0],))
+        if term == "final" and len(cues) == 2 and direct.endswith(f" left in the {cues[1]}"):
+            indirect = CueEdit("event", cues[1], f" in the {cues[1]}", (cues[0],))
         if direct.startswith(sense.definition) and len(cues) == 1 and len(cues[0]) <= 2:
             continue
         yield term, direct, indirect, title
@@ -88,15 +108,22 @@ def events(article):
     m = re.fullmatch(rf"({NAME}) (?:beat|beats|defeat|defeats) ({NAME}) (\d+)[–-](\d+) in (?:the )?(.+ final)", t)
     if m and int(m[3]) > int(m[4]):
         a, b, x, y, event = m.groups()
-        yield a, f"Side that beat {b} {x}–{y} in the {event}", f"{x}–{y} winner of the {event}", t
-        yield b, f"Side beaten {x}–{y} by {a} in the {event}", f"Runner-up in the {event}", t
+        score = f"{x}–{y}"
+        yield a, f"Side that beat {b} {score} in the {event}", CueEdit(
+            "score", score, " " + score, (b, event)), t
+        yield b, f"Side beaten {score} by {a} in the {event}", CueEdit(
+            "score", score, " " + score, (a, event)), t
     m = re.fullmatch(rf"({CAP}) ({CAP}) leaves ({NAME}) for ({NAME}) in (.+?) deal", t)
     if m:
         first, last, old, new, fee = m.groups()
-        yield last, f"{first} who moved from {old} to {new}", f"Surname on the {fee} move to {new}", t
-        yield first, f"Given name of {last}, who left {old} for {new}", f"{last}’s first name at {new}", t
-        yield new, f"Destination for {first} {last} after {old}", f"{last}’s new club in a {fee} deal", t
-        yield "deal", f"{fee} agreement taking {last} to {new}", None, t
+        yield last, f"{first} who moved from {old} to {new}", CueEdit(
+            "previous_club", old, f" from {old}", (first, new)), t
+        yield first, f"Given name of {last}, who moved from {old} to {new}", CueEdit(
+            "previous_club", old, f" from {old}", (last, new)), t
+        yield new, f"Destination for {first} {last} after {old}", None, t
+        if re.fullmatch(r"[$£€₹]\s*\d[\d,]*(?:\.\d+)?(?:m|bn|k| million| billion)?", fee):
+            yield "deal", f"{fee} agreement taking {last} to {new}", CueEdit(
+                "fee", fee, fee + " ", (last, new)), t
     m = re.search(rf"(?:^| – )({CAP}) joins ({NAME}) as (?:new )?(manager|coach)$", t)
     if m:
         name, club, role = m.groups()
@@ -112,13 +139,16 @@ def events(article):
     m = re.fullmatch(rf"({NAME})[’']s economic growth slows (?:amid|after|as) (?:weak|falling) (\w+) spending", t)
     if m:
         yield m[1], f"Economy where growth slowed amid weak {m[2]} spending", None, t
-        yield "growth", f"Economic expansion that slowed in {m[1]} amid weak {m[2]} spending", None, t
+        yield "growth", f"Economic expansion that slowed in {m[1]} amid weak {m[2]} spending", CueEdit(
+            "spending_type", m[2], f" {m[2]}", (m[1],)), t
         yield "spending", f"Weak {m[2]} outlay accompanying slower growth in {m[1]}", None, t
     m = re.fullmatch(rf"({NAME}) raises (.+?) pay and bonuses after ([\d.]+%) (?:surge|rise) in (.+?) profit", t)
     if m:
         company, staff, pct, period = m.groups()
-        yield "profit", f"{period.capitalize()} earnings up {pct} at {company}", None, t
-        yield "bonuses", f"Extras on top of {staff} pay at {company}", None, t
+        yield "profit", f"{period.capitalize()} earnings up {pct} at {company}", CueEdit(
+            "amount", pct, f" {pct}", (company, period.capitalize())), t
+        yield "bonuses", f"Extras on top of {staff} pay at {company}", CueEdit(
+            "staff", staff, f" {staff}", (company,)), t
     m = re.fullmatch(rf"({CAP}) to buy (?:US |UK )?([\w ]+) ({CAP}) in (.+?) deal", t)
     if m:
         buyer, sector, target, fee = m.groups()
@@ -130,7 +160,7 @@ def events(article):
         yield "biopic", f"Film genre for the story of {subject} starring {actor}", None, t
         for name, cue, role in ((actor, subject, "star"), (subject, actor, "subject")):
             first, last = name.split()
-            yield last, f"{first}, {role} of the {cue} biopic", f"Surname of the {role} of the {cue} biopic", t
+            yield last, f"{first}, {role} of the {cue} biopic", None, t
 
 
 def works(article):
@@ -166,9 +196,11 @@ def works(article):
                 continue
             if chart:
                 clue = f'Word {marker} “{cue}” in the No. {place} film on the {market} list for {year}'
+                edit = CueEdit("year", year, f" for {year}", (cue, place, market))
             else:
                 clue = f'Word {marker} “{cue}” in a film title ({line})'
-            yield parts[i], clue, f'Word {marker} “{cue}” in a film title', t
+                edit = CueEdit("review", line, f" ({line})", (cue,))
+            yield parts[i], clue, edit, t
 
 
 def names(article):
@@ -204,9 +236,11 @@ def names(article):
                 continue
             cues = [f"No. {chart[2]} album of {chart[1]}"]
         cue = ", ".join(cues[:2])
-        short = cues[0] if len(cues) > 1 and len(cues[0]) >= 4 else ""
-        yield last, f"Surname of {first} ({cue})", f"{first}’s surname ({short})" if short else None, title
-        yield first, f"First name of {last} ({cue})", f"{last}’s given name ({short})" if short else None, title
+        for answer, label, hint in ((last, "Surname", first), (first, "First name", last)):
+            edit = None
+            if len(cues) > 1 and len(cues[0]) >= 4:
+                edit = CueEdit("context", cues[1], f", {cues[1]}", (hint, cues[0]))
+            yield answer, f"{label} of {hint} ({cue})", edit, title
 
 
 def lead(article):
@@ -298,10 +332,10 @@ def details(article):
             cue = f"The {cue}"
         for answer, label, hint in [(last, "Surname", first), (first, "First name", last)]:
             clue = f"{label} of {role} {hint} ({cue})"
-            shorter = None
+            shorter = CueEdit("role", role, f" {role}", (hint, cue))
             if work and role in ("director", "writer-director") and label == "Surname":
-                clue = f"{first} who directed “{cue}”"
-                shorter = f"Director of “{cue}”, by surname"
+                clue = f"Director of “{cue}”, by surname (given name {first})"
+                shorter = CueEdit("given_name", first, f" (given name {first})", (cue, "Director"))
             yield answer, clue, shorter, line
 
 
@@ -309,11 +343,64 @@ def normal(clue):
     return tuple(re.findall(r"[a-z]+|\d+", ascii_text(clue).lower()))
 
 
-def extract(articles, audit=None):
+def location(article, evidence):
+    if evidence == article.title:
+        return "headline"
+    return f"paragraph {article.body.splitlines().index(evidence)+1}"
+
+
+def cue_source(article, evidence, value):
+    """Check contiguous text at the matched relation, never elsewhere in the pool."""
+    def clean(text):
+        return text.casefold().replace("–", "-")
+    pattern = rf"(?<!\w){re.escape(clean(value))}(?!\w)"
+    for text in (evidence, article.title):
+        if value.strip() and re.search(pattern, clean(text)):
+            return dict(value=value, location=location(article, text))
+    raise ValueError("unsupported_cue")
+
+
+@dataclass(frozen=True)
+class CuePair:
+    direct: Candidate
+    indirect: Candidate
+    edit: CueEdit
+    relation: str
+
+    def evidence(self):
+        parent = self.direct
+        # Re-check the matched relation. A club or fee elsewhere in the
+        # article does not establish that it belongs to this transfer.
+        rule = next((r for r in RULES if r.__name__ == self.relation), None)
+        if not rule or not any(
+                word(raw) == parent.answer and text == parent.clue
+                and edit == self.edit and line == parent.evidence
+                for raw, text, edit, line in rule(parent.article)):
+            raise ValueError("unsupported_relation")
+        if (self.indirect.article != parent.article or self.indirect.answer != parent.answer
+                or self.indirect.evidence != parent.evidence
+                or self.edit.shorten(parent.clue) != self.indirect.clue):
+            raise ValueError("unverified_edit")
+
+        def cite(value):
+            return cue_source(parent.article, parent.evidence, value)
+
+        return dict(url=parent.article.url, answer=parent.answer, relation=self.relation,
+                    location=location(parent.article, parent.evidence),
+                    direct=parent.clue, indirect=self.indirect.clue,
+                    retained=[cite(x) for x in self.edit.retained],
+                    removed=dict(kind=self.edit.kind, span=self.edit.fragment, **cite(self.edit.value)))
+
+
+RULES = (events, works, details, lead, names, senses)
+
+
+def extract(articles, audit=None, pairs=None):
     rejected = Counter()
     proposed = {}
     chosen_rule = {}
     competing = defaultdict(set)
+    edits = {}
 
     def reject(why, article, raw="", text=""):
         rejected[why] += 1
@@ -326,8 +413,8 @@ def extract(articles, audit=None):
             reject("unusable_headline", a)
             continue
         found = False
-        for rule in (events, works, details, lead, names, senses):
-            for raw, direct, indirect, evidence in rule(a):
+        for rule in RULES:
+            for raw, direct, edit, evidence in rule(a):
                 answer = word(raw)
                 if not 3 <= len(answer) <= 9 or answer.lower() in IGNORE:
                     reject("length_or_filler", a, raw)
@@ -335,6 +422,18 @@ def extract(articles, audit=None):
                 if answer not in body or answer not in terms(evidence):
                     reject("missing_support", a, raw)
                     continue
+                indirect = None
+                if edit is not None:
+                    try:
+                        for detail in (edit.value, *edit.retained):
+                            cue_source(a, evidence, detail)
+                    except ValueError:
+                        reject("unsupported_cue", a, raw, direct)
+                        continue
+                    try:
+                        indirect = edit.shorten(direct)
+                    except ValueError as error:
+                        reject(str(error), a, raw, direct)
                 for style, clue in (("direct", direct), ("indirect", indirect)):
                     if not clue:
                         continue
@@ -351,8 +450,15 @@ def extract(articles, audit=None):
                     if chosen_rule.get(key[:2]) is not rule:
                         reject("lower_priority", a, raw, clue)
                         continue
+                    if style == "indirect":
+                        parent = proposed.get((a.url, answer, "direct"))
+                        if not parent or (parent.clue, parent.evidence) != (direct, evidence):
+                            reject("unmatched_parent", a, raw, clue)
+                            continue
                     if key not in proposed:
                         proposed[key] = Candidate(answer, clue, style, a, evidence)
+                        if style == "indirect":
+                            edits[key[:2]] = CuePair(parent, proposed[key], edit, rule.__name__)
                     else:
                         reject("lower_priority", a, raw, clue)
                     found = True
@@ -369,6 +475,9 @@ def extract(articles, audit=None):
     for c in result:
         if (c.article.url, c.answer) in direct:
             final.append(c)
+            if pairs is not None and c.style == "indirect":
+                key = (c.article.url, c.answer)
+                pairs[key] = edits[key]
         else:
             reject("missing_direct", c.article, c.answer, c.clue)
     return final, dict(rejected)

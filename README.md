@@ -32,6 +32,12 @@ The creator command uses only the development snapshot. It produces three local 
 - The masked JSON contains only cells and slots.
 - The other JSON records the initial state, ranking, reason for selection, source locations, discarded proposals and pool digest.
 
+### Inspect a one-cue change
+
+Run `python -m unittest discover -s tests -p test_wording.py -v` for an offline example. On a fixed grid the creator can remove “from Albion” from “Vera who moved from Albion to Ravens”. The tests show how previous results change which two edits it constructs, how one edit can help one reader and hurt two others in the forecast, and when it keeps the full clue.
+
+In the private creator JSON, open `search.generation.rendering.decisions`. Pick a layout and compare its `parent` with an entry in `edits`. Use the zero-based `pair` index in `rendering.pairs` to see both clues, the removed phrase and the locations of the surviving details. These are pre-play estimates. Only the selected puzzle goes to the readers.
+
 ### Inspect the readers
 
 Open `runs/previews/player/review.html` after running `audit-player`. It shows the three readers on the same development puzzle. Expand a move to see the confirmed letters, candidate scores, tentative alternatives and their sources. When a crossing may distinguish two answers the replay identifies the position and the competing words. Each move is also scored with the letters hidden and with only headlines available, holding the earlier feedback fixed. The audit fails if replacing inaccessible text and reversing the pool changes the memory or the decisions.

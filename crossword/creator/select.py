@@ -8,23 +8,27 @@ from ..contracts import LIMITS, INTERESTS
 from ..learning import accessibility, checked_state
 from ..recovery import summary
 from .crossings import facts, opportunities, project, rivals
-from .clues import CAP, normal, terms
+from .clues import CAP
 from .features import features, kind
+from .wording import Wording, conflict, distance
 
 
 def digest(value):
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def distance(score):
-    return max(5 - score, 0, score - 6)
+def layout_id(board):
+    return digest([board.grid, [e.article.url for e in board.entries]])
 
 
-def variants(boards, candidates, audit=None):
+def variants(boards, candidates, audit=None, *, state=None, pairs=None, neutral=()):
     """Offer the same layout with different levels of context where available."""
     lookup = {(c.article.url, c.answer, c.style): c for c in candidates}
     result = {}
     rejected = Counter()
+    wording = Wording(candidates, pairs or {}, checked_state({} if state is None else state))
+    decisions = {}
+    attempts = 0
     # Prefer two footholds per interest. Never fabricate another story to
     # reach the quota on a sparse date, and never consult player scores.
     def breadth(board):
@@ -39,23 +43,22 @@ def variants(boards, candidates, audit=None):
         return sum(min(counts[k], 2) for k in INTERESTS), -reused, -repeat
 
     for board in boards:
-        direct = [lookup.get((e.article.url, e.answer, "direct")) for e in board.entries]
-        if None in direct:
-            rejected["missing_direct"] += 3
+        layout = layout_id(board)
+        direct = tuple(lookup.get((e.article.url, e.answer, "direct")) for e in board.entries)
+        reason = "missing_direct" if None in direct else conflict(direct)
+        if reason:
+            decisions[layout] = dict(rejected=reason)
+            attempts += 1
+            rejected[reason] += 1
             continue
-        for mode in ("direct", "indirect", "mixed"):
-            entries = tuple(
-                lookup.get((e.article.url, e.answer, "indirect"), e)
-                if mode == "indirect" or (mode == "mixed" and i % 2 == 0) else e
-                for i, e in enumerate(direct)
-            )
-            words = {e.answer for e in entries}
-            if (any(words.intersection(terms(e.clue)) for e in entries)
-                    or len({normal(e.clue) for e in entries}) != len(entries)):
-                rejected["clue_conflict"] += 1
-                continue
+        choices, decisions[layout] = wording.plan(direct, layout in neutral)
+        for edit in decisions[layout]["edits"]:
+            edit["slot"] = board.slots[edit["slot_index"]].id
+        for order, (row, entries) in enumerate(choices, 1):
+            attempts += 1
             slots = tuple(replace(s, clue=e.clue) for s, e in zip(board.slots, entries))
             key = digest([board.grid, [(e.article.url, e.clue) for e in entries]])
+            row.update(order=order, candidate=key)
             if key in result:
                 rejected["duplicate"] += 1
                 continue
@@ -66,7 +69,9 @@ def variants(boards, candidates, audit=None):
     kept = {key: board for key, board in result.items() if breadth(board) == best}
     if audit is not None:
         rejected["editorial"] = len(result) - len(kept)
-        audit.update(attempts=3 * len(boards), rejected=dict(rejected), kept=len(kept))
+        audit.update(attempts=attempts, unused=3*len(boards)-attempts, rejected=dict(rejected),
+                     kept=len(kept), pairs=wording.evidence, decisions=decisions,
+                     rejected_edits=dict(wording.rejected))
     return kept
 
 

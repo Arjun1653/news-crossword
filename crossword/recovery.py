@@ -1,7 +1,7 @@
 """Compare observable retries with pre-play rivals. Timing cannot establish causation."""
 from collections import defaultdict
 
-from .creator.features import answer_type, primary_cue
+from .creator.features import warning_pattern
 
 
 GROUPS = ("distinguishing", "shared", "unknown")
@@ -33,8 +33,7 @@ def _warnings(board, wrong, bank):
             continue
         entry = entries[word]
         evidence = bank[word].get(guess)
-        pattern = "/".join((entry.style, answer_type(entry) or "unknown",
-                            primary_cue(entry.clue) or "unknown"))
+        pattern = warning_pattern(entry)
         same_length = len(guess) == len(entry.answer)
         warnings.append(dict(word=word, guess=guess, turns=dict(readers),
                              length_matches=same_length,

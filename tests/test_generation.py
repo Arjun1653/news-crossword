@@ -112,6 +112,8 @@ class Generation(TestCase):
             self.assertGreater(g["unused"], 0)
             self.assertLessEqual(g["rendering"]["attempts"], 216)
             self.assertEqual(sum(g["rendering"]["rejected"].values()) + len(boards),
+                             g["rendering"]["attempts"])
+            self.assertEqual(g["rendering"]["attempts"] + g["rendering"]["unused"],
                              3*stats["layouts"])
             for key, board in boards.items():
                 self.assertEqual(reconstruct(board.grid, board.entries), board)
@@ -199,6 +201,11 @@ class Generation(TestCase):
             self.assertEqual(content["before"], first["after"])
             self.assertEqual(g, prepare(cfg, cfg.training[1], root,
                                         generation_state=first["after"])[3]["generation"])
+            forged = deepcopy(second)
+            forged["content"]["styles"][0] = "indirect"
+            forged["digest"] = digest(forged["content"])
+            with self.assertRaisesRegex(ValueError, "selected wording"):
+                runner.checkpoint(forged, 2, cfg.training[1], first["after"], cfg)
             g["arms"]["guided"]["unused"] += 1
             content["log"]["generation_digest"] = digest(g)
             second["digest"] = digest(content)

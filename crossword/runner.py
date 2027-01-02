@@ -140,6 +140,10 @@ def checkpoint(record, expected, date, before, config=None):
     entries = tuple(replace(e, style=style)
                     for e, style in zip(board.entries, content["styles"], strict=True))
     board = replace(board, entries=entries)
+    winner = digest([board.grid, [(e.article.url, e.clue) for e in entries]])
+    supported = {(s["url"], s["answer"], s["clue"], s["style"]) for s in search["support"]}
+    require(winner == ids[0] and all((e.article.url, e.answer, e.clue, e.style) in supported
+                                     for e in entries), "selected wording differs from creator evidence")
     prior = profile(before, board)
     plan = _crossings(board, content["search"]["support"], prior, before, content["ranking"][0])
     after, scores, changes, report = update(before, board, observations, plan)

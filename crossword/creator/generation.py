@@ -5,7 +5,8 @@ from ..contracts import LIMITS, WORDS
 from ..learning import accessibility, checked_state
 from .features import answer_type, features
 from .grid import fact_bank, place
-from .select import digest, distance, variants
+from .select import digest, distance, layout_id, variants
+from .wording import verify_rendering
 
 
 LAYOUT_LIMIT = 72
@@ -57,11 +58,7 @@ class Guidance:
         return key
 
 
-def layout_id(board):
-    return digest([board.grid, [e.article.url for e in board.entries]])
-
-
-def construct(candidates, seed, budget, counts):
+def construct(candidates, seed, budget, counts, *, pairs=None):
     """Build one pool. No selector, referee or reader is involved."""
     state = checked_state(counts)
     settings_by_name = allocation(seed, budget)
@@ -84,7 +81,8 @@ def construct(candidates, seed, budget, counts):
         raise ValueError(f"No legal grid within {used}/{budget} placements. Expand same-day coverage")
     rendering = {}
     try:
-        boards = variants(list(layouts.values()), candidates, rendering)
+        boards = variants(list(layouts.values()), candidates, rendering, state=state, pairs=pairs,
+                          neutral=set(arms["neutral"]["layout_ids"]))
     except ValueError as exc:
         raise ValueError(f"Clue rendering failed after {used}/{budget} placements. {exc}") from exc
     bank = [dict(answer=e.answer, url=e.article.url, topic=e.article.topic,
@@ -140,8 +138,10 @@ def verify_search(search, counts, candidate_ids, config=None):
             and search["search_exhausted"] is (used == budget)
             and search["layouts"] == len(ids) == produced - trace["layout_duplicates"]
             and all(type(v) is int and v >= 0 for v in rendered["rejected"].values())
-            and rendered["attempts"] == 3*len(ids) == len(kept) + sum(rendered["rejected"].values())
+            and rendered["attempts"] + rendered["unused"] == 3*len(ids)
+            and rendered["attempts"] == len(kept) + sum(rendered["rejected"].values())
             and set(kept.values()) <= ids and sorted(kept) == sorted(candidate_ids)
             and len(kept) == rendered["kept"] == search["candidates"]
             and search["pool_digest"] == digest(sorted(kept))):
         raise ValueError("generation pool does not reconcile")
+    verify_rendering(rendered, ids, set(trace["arms"]["neutral"]["layout_ids"]), kept)
