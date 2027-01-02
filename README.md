@@ -19,6 +19,41 @@ python -m crossword probe-player
 
 The probe needs no news downloads. Watch the real solver respond when a fictional guest's name changes inside one article, then when the name appears in a headline. A second example shows why two different crossing letters can carry different amounts of information. The Cedar Cup example compares recalling two participants with remembering who scored. Only the reader with access to the sports article can retrieve their names.
 
+### Replay a saved puzzle offline
+
+Start with the fictional example included in the repository. This opens an empty grid in the terminal.
+
+~~~sh
+python -B replay.py --demo
+~~~
+
+Press **Enter** to advance one guess. Type **5** and press Enter, then switch between **s** (sports), **e** (entertainment) and **c** (current affairs). Each reader sees the same puzzle and keeps their own confirmed letters. Switching keeps the turn number or stops at the new reader's last turn if earlier. Use **b** to step back, **0** to restart the view, **end** for the stopping point and **q** to exit.
+
+The left grid shows the letters available before the guess. The right grid adds letters only after a correct answer. Brackets mark the active word. Each new crossing identifies the earlier turn that supplied it. A blank is an attempt. An unattempted word has no recorded guess at all.
+
+If you have an exported puzzle with its three plays, open it directly. Replace the path with your copy. This checks the board and moves but cannot establish where an external file came from.
+
+~~~sh
+python -B replay.py --file final-1.json
+~~~
+
+### Inspect the private run
+
+The following commands require the original local evidence. The separate launcher keeps the sealed engine unchanged. It reads the saved records without fetching news, calling the player, updating the creator or writing files.
+
+~~~sh
+python -B replay.py --run-id adaptive-v2 --puzzle final-1
+python -B replay.py --run-id adaptive-v2 --puzzle final-3 --reader s --turn 8 --once
+python -B replay.py --run-id adaptive-v2 --puzzle round-1 --reader s --turn 7 --once
+python -B replay.py --run-id adaptive-v2 --puzzle round-1 --lesson
+~~~
+
+Use `round-1` through `round-5` or `final-1` through `final-3`. On the first final puzzle, compare the sports reader's turns 4 and 7. Both had crossing letters available. One guess succeeded and the other was blank. The final sports session on the third puzzle ends at the miss limit with five solves.
+
+**Reviewer mode reveals answers.** Use `--lesson` on a training round to follow the logged attempt into the pooled estimates and the next day's search. Compare the two selectors' placement orders, forecasts and the played result. The initial pick is rescored under the same learned estimates. Only the chosen board has observed scores. Overlapping feature counts share evidence, so the comparison cannot isolate the effect of a single guess. Round five ends with its untested expectation.
+
+### Run the development puzzle
+
 To try the development board, fetch the dated articles in [the development source list](config/development.sources.json) or supply a local snapshot. The collector needs network access and depends on the publisher still serving readable article pages. Check its failure report and inspect the resulting text before using it. It refuses to overwrite existing snapshots.
 
 ```sh

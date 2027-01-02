@@ -1,0 +1,248 @@
+{
+  "puzzle_id": "fictional-demo",
+  "news_date": "2010-01-02",
+  "grid": [
+    "####PLUM#",
+    "#CANE####",
+    "####A####",
+    "##BERRY##",
+    "#####A###",
+    "SOIL#V###",
+    "###I#E###",
+    "###MINT##",
+    "###E#S###"
+  ],
+  "words": [
+    {
+      "id": "1A",
+      "direction": "across",
+      "row": 1,
+      "col": 5,
+      "answer": "PLUM",
+      "clue": "Winner of the county exhibition number 5",
+      "topic": "current_affairs",
+      "source": {
+        "title": "Plum wins the county exhibition number 5",
+        "url": "https://news.fixture.org/2010-01-02/5",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "1D",
+      "direction": "down",
+      "row": 1,
+      "col": 5,
+      "answer": "PEAR",
+      "clue": "Winner of the town exhibition number 3",
+      "topic": "sports",
+      "source": {
+        "title": "Pear wins the town exhibition number 3",
+        "url": "https://news.fixture.org/2010-01-02/3",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "2A",
+      "direction": "across",
+      "row": 2,
+      "col": 2,
+      "answer": "CANE",
+      "clue": "Winner of the county exhibition number 23",
+      "topic": "current_affairs",
+      "source": {
+        "title": "Cane wins the county exhibition number 23",
+        "url": "https://news.fixture.org/2010-01-02/23",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "3A",
+      "direction": "across",
+      "row": 4,
+      "col": 3,
+      "answer": "BERRY",
+      "clue": "Winner of the island exhibition number 7",
+      "topic": "entertainment",
+      "source": {
+        "title": "Berry wins the island exhibition number 7",
+        "url": "https://news.fixture.org/2010-01-02/7",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "4D",
+      "direction": "down",
+      "row": 4,
+      "col": 6,
+      "answer": "RAVENS",
+      "clue": "Destination for Austin Lawn after Albion",
+      "topic": "current_affairs",
+      "source": {
+        "title": "Austin Lawn leaves Albion for Ravens in £4m deal",
+        "url": "https://news.fixture.org/2010-01-02/20",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "5A",
+      "direction": "across",
+      "row": 6,
+      "col": 1,
+      "answer": "SOIL",
+      "clue": "Winner of the island exhibition number 19",
+      "topic": "entertainment",
+      "source": {
+        "title": "Soil wins the island exhibition number 19",
+        "url": "https://news.fixture.org/2010-01-02/19",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "6D",
+      "direction": "down",
+      "row": 6,
+      "col": 4,
+      "answer": "LIME",
+      "clue": "Winner of the island exhibition number 13",
+      "topic": "entertainment",
+      "source": {
+        "title": "Lime wins the island exhibition number 13",
+        "url": "https://news.fixture.org/2010-01-02/13",
+        "published_date": "2010-01-02"
+      }
+    },
+    {
+      "id": "7A",
+      "direction": "across",
+      "row": 8,
+      "col": 4,
+      "answer": "MINT",
+      "clue": "Winner of the town exhibition number 15",
+      "topic": "sports",
+      "source": {
+        "title": "Mint wins the town exhibition number 15",
+        "url": "https://news.fixture.org/2010-01-02/15",
+        "published_date": "2010-01-02"
+      }
+    }
+  ],
+  "plays": [
+    {
+      "persona": "sports_fan",
+      "attempts": [
+        {
+          "word": "4D",
+          "guess": "RAVENS"
+        },
+        {
+          "word": "7A",
+          "guess": "MINT"
+        },
+        {
+          "word": "6D",
+          "guess": "LIME"
+        },
+        {
+          "word": "5A",
+          "guess": "SOIL"
+        },
+        {
+          "word": "1D",
+          "guess": "PEAR"
+        },
+        {
+          "word": "1A",
+          "guess": "PLUM"
+        },
+        {
+          "word": "2A",
+          "guess": "CANE"
+        },
+        {
+          "word": "3A",
+          "guess": ""
+        }
+      ],
+      "gave_up": false,
+      "words_solved": 7
+    },
+    {
+      "persona": "entertainment_fan",
+      "attempts": [
+        {
+          "word": "4D",
+          "guess": "RAVENS"
+        },
+        {
+          "word": "7A",
+          "guess": "MINT"
+        },
+        {
+          "word": "6D",
+          "guess": "LIME"
+        },
+        {
+          "word": "5A",
+          "guess": "SOIL"
+        },
+        {
+          "word": "1A",
+          "guess": "PLUM"
+        },
+        {
+          "word": "1D",
+          "guess": "PEAR"
+        },
+        {
+          "word": "2A",
+          "guess": "CANE"
+        },
+        {
+          "word": "3A",
+          "guess": ""
+        }
+      ],
+      "gave_up": false,
+      "words_solved": 7
+    },
+    {
+      "persona": "current_affairs_fan",
+      "attempts": [
+        {
+          "word": "4D",
+          "guess": "RAVENS"
+        },
+        {
+          "word": "7A",
+          "guess": "MINT"
+        },
+        {
+          "word": "6D",
+          "guess": "LIME"
+        },
+        {
+          "word": "5A",
+          "guess": "SOIL"
+        },
+        {
+          "word": "1A",
+          "guess": "PLUM"
+        },
+        {
+          "word": "2A",
+          "guess": "CANE"
+        },
+        {
+          "word": "1D",
+          "guess": "PEAR"
+        },
+        {
+          "word": "3A",
+          "guess": ""
+        }
+      ],
+      "gave_up": false,
+      "words_solved": 7
+    }
+  ]
+}

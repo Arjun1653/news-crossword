@@ -5,6 +5,7 @@
 !/README.md
 !/lock_evaluation.py
 !/score_evaluation.py
+!/replay.py
 !/pyproject.toml
 !/config/
 !/config/run.json
@@ -15,6 +16,7 @@
 !/tests/
 !/tests/**/
 !/tests/**/*.py
+!/tests/fictional_replay.json
 !/docs/
 !/docs/design.md
 
