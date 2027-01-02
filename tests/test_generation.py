@@ -56,9 +56,9 @@ class Generation(TestCase):
         with (patch("crossword.game.play", side_effect=AssertionError("played")),
               patch("crossword.creator.select.rank", side_effect=AssertionError("ranked")),
               patch("crossword.creator.decision.rank", side_effect=AssertionError("ranked"))):
-            a, sa = construct(bank(), 1703, 120, positive)
-            b, sb = construct(bank(), 1703, 120, reversed_state)
-            self.assertEqual((a, sa), construct(bank()[::-1], 1703, 120, positive))
+            a, sa = construct(bank(), 47, 120, positive)
+            b, sb = construct(bank(), 47, 120, reversed_state)
+            self.assertEqual((a, sa), construct(bank()[::-1], 47, 120, positive))
         self.assertEqual(positive, original)
         self.assertNotEqual(set(a), set(b))
         ga, gb = sa["generation"], sb["generation"]
@@ -153,7 +153,9 @@ class Generation(TestCase):
         # so identical completed layouts reach the union.
         settings = allocation(1703, 24000)
         settings["neutral"]["seed"] = 1703
-        with patch("crossword.creator.generation.allocation", return_value=settings):
+        with (patch("crossword.creator.generation.allocation", return_value=settings),
+              patch("crossword.creator.grid.DIVERSITY_PERIOD", 25000),
+              patch("crossword.creator.generation.DIVERSITY_PERIOD", 25000)):
             boards, stats = construct(entries, 1703, 24000, {})
         self.assertEqual(stats["generation"]["layout_duplicates"], 18)
         self.assertEqual(stats["layouts"], 54)

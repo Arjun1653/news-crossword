@@ -83,7 +83,13 @@ _EXPOSURE = ("headline", "detail")
 _FAMILY = ("ordinary", "given", "surname", "work", "entity")
 WARNING_PATTERNS = {"/".join(p) for p in product(
     ("direct", "indirect"), (*_FAMILY, "unknown"), (*dict(_CUES), "unknown"))}
+# Length is pooled within type and exposure. Compare clue anchors only with
+# public headline words, without access to the reader's recall or guesses.
+_LENGTHS = ("short", "medium", "long")
+_CONTEXT = ("bare", "single", "multiple", "contested")
 KEYS = {
+    "lengths": {"/".join(t) for t in product(_EXPOSURE, _FAMILY, _LENGTHS)},
+    "contexts": {"/".join(t) for t in product(_MATCH, _EXPOSURE, _CONTEXT)},
     "groups": {"/".join(g) for g in product(_MATCH, _EXPOSURE, ("direct", "indirect"))},
     "types": {"/".join(t) for t in product(_EXPOSURE, _FAMILY)},
     "cues": {f"{i}/{cue}" for i in _MATCH for cue, _ in _CUES},
@@ -109,3 +115,30 @@ def features(entry, persona):
     return Features(f"{interest}/{exposure}/{entry.style}",
                     f"{exposure}/{family}" if family else None,
                     f"{interest}/{cue}" if cue else None)
+
+
+class Evidence(NamedTuple):
+    group: str
+    answer_type: str | None
+    cue: str | None
+    length: str | None
+    context: str
+
+
+def identifiers(clue):
+    """Count named or numerical anchors, excluding template words."""
+    return {token.upper() for token in re.findall(r"\b[A-Z][a-z]+\b|\b[0-9]+(?:[.][0-9]+)?", clue)
+            if token not in {"Winner", "Host", "Given", "First", "Name", "Surname", "Film", "Side",
+                             "Team", "New", "Destination", "Word", "The", "Who", "Director", "No"}}
+
+
+def evidence(entry, persona, contested=False):
+    tags = features(entry, persona)
+    size = len(entry.answer)
+    bucket = "short" if size <= 4 else "medium" if size <= 6 else "long"
+    length = f"{tags.answer_type}/{bucket}" if tags.answer_type else None
+    anchors = identifiers(entry.clue)
+    supported = anchors.intersection(re.findall(r"[A-Z]+|[0-9]+(?:[.][0-9]+)?", entry.article.title.upper()))
+    detail = "contested" if contested else _CONTEXT[min(2, len(supported))]
+    context = tags.group.rsplit("/", 1)[0] + "/" + detail
+    return Evidence(*tags, length, context)

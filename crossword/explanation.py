@@ -4,6 +4,7 @@ from math import fsum
 from .creator.crossings import project
 from .creator.features import features, warning_pattern
 from .creator.select import digest
+from .learning import VIEWS
 from .creator.wording import distance
 
 
@@ -51,7 +52,7 @@ def _lesson(focus, prior, updated, plan, report, contributions):
     old, new = prior[key], updated[key]
     links = []
     for r in contributions:
-        views = [field for field in ("group", "answer_type", "cue")
+        views = [field for field in VIEWS
                  if r[field] is not None and r[field] == new[field]["key"]]
         if views:
             links.append(dict(reader=r["reader"], word=r["word"], turns=r["turns"],
@@ -186,7 +187,8 @@ def explain_round(number, previous, *, sessions, prior, updated, plan, report, c
             number > 1 and (not previous or previous["round"] != number-1
                             or previous["status"] != "pending")):
         raise ValueError("invalid explanation sequence")
-    predicted = comparison["selection"]["current"]["winner"]["predicted"]
+    winner = comparison["selection"]["current"]["winner"]
+    predicted = winner["predicted"]
     facts = {s.persona: observations(s, predicted[s.persona]) for s in sessions}
     diagnoses = diagnosis(facts, report["warnings"])
     focus = max(sessions, key=lambda s: (distance(facts[s.persona]["solved"]), s.stop == "quit"))
@@ -212,7 +214,9 @@ def explain_round(number, previous, *, sessions, prior, updated, plan, report, c
                 if round(old, 3) == round(new, 3) else
                 f'The pooled estimate went from {old:.3f} to {new:.3f}.')
     summary = (f'The {name} solved {score}/8, {band} target, against a forecast of '
-               f'{predicted[reader]:.2f}. The reader {action} {lesson["word"]} ({label} {turns}). '
+               f'{predicted[reader]:.2f}. The estimated chance of five or six solves was '
+               f'{winner["risk"][reader]["band"]:.0%}, with a {winner["risk"][reader]["quit"]:.0%} '
+               f'chance of quitting. The reader {action} {lesson["word"]} ({label} {turns}). '
                f'Across readers, {hits} of {len(group)} attempted {style} clues about {topic} '
                f'with the answer {location} were solved. {estimate} '
                f'The updated model predicts {lesson["same_board_rescored"]:.2f} solves on this board.')

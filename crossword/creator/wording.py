@@ -7,7 +7,8 @@ from ..clues import ascii_text, leaks
 from ..contracts import LIMITS
 from ..learning import accessibility, empty_state
 from .clues import CueEdit, normal, terms
-from .features import features, warning_pattern
+from .crossings import facts, rivals
+from .features import evidence, warning_pattern
 
 
 def distance(score):
@@ -91,6 +92,7 @@ class Wording:
         self.state = state
         self.cold = empty_state()
         self.scores = {}
+        self.eligible = facts(candidates)
         self.pairs = {}
         self.evidence = []
         self.rejected = Counter()
@@ -116,7 +118,9 @@ class Wording:
         key = entry, neutral
         if key not in self.scores:
             state = self.cold if neutral else self.state
-            self.scores[key] = {p: accessibility(state, features(entry, p))["base"] for p in LIMITS}
+            contested = bool(rivals(entry, self.eligible))
+            self.scores[key] = {p: accessibility(state, evidence(entry, p, contested))["base"]
+                                for p in LIMITS}
         return self.scores[key]
 
     def plan(self, direct, neutral):

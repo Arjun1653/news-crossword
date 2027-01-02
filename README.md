@@ -40,9 +40,9 @@ python tests/demo_explanations.py
 
 This runs the creator, three fixed readers and the learning loop in a temporary directory. The fictional stories alternate exhibition and transfer clues to exercise different choices. The demo needs no downloads, API keys or previous runs. It prints the scores, one estimate traced to a turn, the next expectation and what actually happened. It removes its temporary files when it exits.
 
-Watch the transition from round two to three. The creator expects a higher forecast closer to target. On the next date the initial choice already forecasts more than six solves for the sports fan under the updated model. No higher forecast can bring it closer. The log reports the unavailable change even though the chosen board has a better predicted distance. Only the selected board has observed scores.
+Watch the transition from round two to three. The creator expects a higher forecast closer to target. On the next date the initial choice forecasts 5.96 solves for the sports fan under the updated model. The selected board forecasts 5.73. Both estimates fall inside the target, so no higher forecast can reduce the gap further. The log marks the expected change as unavailable. Only the selected board has observed scores.
 
-For a second case, run `python -m unittest discover -s tests -p test_explanation.py -v`. The event-only fixture includes a prediction the selector could have met and missed. See [how to check a lesson](docs/design.md#checking-a-lesson) for the links between public turns, estimates, search and play. These examples test the explanation mechanism. They do not measure performance on unseen news.
+For a second case, run `python -m unittest discover -s tests -p test_explanation.py -v`. A controlled choice shows how improving one reader's forecast can lose the joint decision. See [how to check a lesson](docs/design.md#checking-a-lesson) for the links between public turns, estimates, search and play. These examples test the explanation mechanism. They do not measure performance on unseen news.
 
 ### Inspect a one-cue change
 
@@ -63,7 +63,7 @@ Run `python -m crossword dev` with the development snapshot. The creator selects
 | File | Contents |
 |---|---|
 | `dev.json` | The puzzle, answer key and three public play records |
-| `dev.accessibility.json` | Pre-play answer types, primary cues, support counts and base estimates for the chosen board |
+| `dev.accessibility.json` | Pre-play answer types, primary cues, length, context, support counts and base estimates for the chosen board |
 | `dev.crossings.json` | Creator rivals, directed letter values, predicted assistance, visible letters, retries and ambiguity warnings |
 | `dev.observations.json` | Reconstructed patterns, crossing sources, retries, streaks and one outcome per reader and word |
 | `dev.trace.json` | Private diagnostics including the solver's candidate lists and confidence |
@@ -147,3 +147,19 @@ python -m crossword evaluate --config fictional.json --data fiction --run-id reh
 ~~~
 
 Resume by repeating the same command with the same inputs. Inspect `runs/rehearsal/comparison.json` for the four configurations and `pool-audit.json` for the separate census. Only D supplies the three final puzzles in the run's private submission folder. The rehearsal runner refuses the reserved project dates. The revised creator has no official training or held-out results yet.
+
+### Compare creator versions
+
+Use a full Git checkout with the previous release in its history. From the repository root, use new run IDs for each pair. The reference command extracts the exact earlier tree into a temporary folder. Each version generates its own copy of the same invented reports under `runs/`. Each complete pair includes two full training runs and a census of every distinct board in twelve pools.
+
+~~~sh
+python tests/compare_reliability.py reference 41 --run-id old41
+python tests/compare_reliability.py candidate 41 --run-id new41
+python tests/measure_reliability.py old41 new41
+~~~
+
+Repeat for 11 and 23 (development) or 53 (verification). For 67 the earlier version stops before scoring because one placement extends an existing word. Preserve that interrupted folder. To reproduce the separate diagnostic, use `guarded-reference 67 --run-id guarded67` and `candidate 67 --run-id new67` with the first script, then run `python tests/measure_reliability.py guarded67 new67 --guarded`. The diagnostic applies only the placement check and its corresponding source pin to the disposable copy.
+
+The measurement script checks version locks, histories and common inputs. In the reference rows, `revised` shows what the new selector would have chosen given the exact earlier training plays and evaluation boards. The candidate rows include the effects of its own training and generation. See [results and limitations](docs/design.md#creator-comparison-on-fictional-news). Keep generated records private.
+
+Run `python tests/check_diversity.py new41 41` to isolate rotation on the candidate's saved training history. This offline diagnostic recreates the invented reports in a temporary directory, checks that the neutral placements match and fixes all three alternative decisions before play. It leaves the original experiment unchanged.

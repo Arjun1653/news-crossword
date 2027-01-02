@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 from crossword.contracts import Article, Candidate, INTERESTS
-from crossword.creator.grid import generate, reconstruct
+from crossword.creator.grid import generate, positions, reconstruct
 from crossword.creator.select import rank, variants
 from crossword.clues import leaks
 
@@ -32,6 +32,15 @@ class GridTests(unittest.TestCase):
             for entry, slot in zip(board.entries, board.slots):
                 self.assertFalse(leaks(entry.answer, entry.clue))
                 self.assertEqual("".join(board.grid[y][x] for y, x in slot.cells()), entry.answer)
+
+    def test_crossings_do_not_extend_existing_runs(self):
+        for dr, dc in ((1, 0), (0, 1)):
+            sea = {(2+i*dr, 2+i*dc): letter for i, letter in enumerate("SEA")}
+            self.assertIsNone(positions("SEALS", 2, 2, dr, dc, sea))
+            self.assertIsNone(positions("ISEAL", 2-dr, 2-dc, dr, dc, sea))
+            self.assertTrue(positions("SEALS", 2, 2, dc, dr, sea))
+            crossings = {(2, 2): "S", (2+2*dr, 2+2*dc): "A"}
+            self.assertEqual(len(positions("SEALS", 2, 2, dr, dc, crossings)), 3)
 
     def test_bad_boards(self):
         with self.assertRaises(ValueError):

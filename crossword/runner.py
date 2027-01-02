@@ -17,12 +17,13 @@ from .creator.select import candidate_id, digest, totals
 from .creator.decision import CRITERIA, compare_selectors
 from .engine import prepare, export
 from .creator.features import KEYS
+from .creator.grid import DIVERSITY_PERIOD
 from .evaluation import ARMS, CONTRASTS, RATES, audit_summary, compare, flags, samples, visible
 from .news import load_pool
 from .explanation import explain_round
 from .freeze import SEED, analysis_lock, development_only, rehearsal_only, player_lock
 from .game import play_all, public_board, sessions
-from .learning import ANCHORS, WEIGHT, RULE, checked_state, contributions, profile, update
+from .learning import ANCHORS, DETAIL_WEIGHT, WEIGHT, RULE, checked_state, contributions, profile, update
 from .validation import require, validate_round
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -117,7 +118,7 @@ def development(config, data, out):
     comparison = compare_selectors(boards, candidates, {})
     ranking = comparison["ranking"]
     board = boards[ranking[0]["id"]]
-    prior = profile({}, board)
+    prior = profile({}, board, stats["support"])
     plan = _crossings(board, stats["support"], prior, {}, ranking[0])
     result, observations = _observed_trial(board, pool, "dev", date)
     write(out / "dev.json", result["puzzle"])
@@ -182,16 +183,16 @@ def checkpoint(record, expected, date, before, config=None, *, history=(), commi
             "selected wording differs from creator evidence")
     require(digest(content.get("masked")) == digest(asdict(board.masked())),
             "masked board differs from selection")
-    prior = profile(before, board)
+    prior = profile(before, board, search["support"])
     plan = _crossings(board, content["search"]["support"], prior, before, content["ranking"][0])
     after, scores, changes, report = update(before, board, observations, plan)
     require(digest(content.get("crossings")) == digest(dict(plan=plan, observed=report))
             and digest(log.get("recovery")) == digest(recovery.log_entry(report)),
             "crossing evidence differs from pre-play rivals or public attempts")
-    refs = contributions(expected, board, observations, report)
+    refs = contributions(expected, board, observations, report, plan=plan)
     require(digest(content.get("contributions")) == digest(refs),
             "selection inputs differ from public attempts")
-    expected_profile = dict(version=RULE, before=prior, after=profile(after, board))
+    expected_profile = dict(version=RULE, before=prior, after=profile(after, board, search["support"]))
     require(digest(content.get("accessibility")) == digest(expected_profile),
             "accessibility estimates differ from creator evidence")
     require(digest(after) == digest(content["after"]) and scores == log["readers"]
@@ -212,9 +213,12 @@ def checkpoint(record, expected, date, before, config=None, *, history=(), commi
 
 def protocol():
     """Versioned analysis plan included in both input manifests."""
-    return dict(version="four-way-v1", rule=RULE, anchors=dict(ANCHORS),
+    return dict(version="four-way-v2", rule=RULE, anchors=dict(ANCHORS),
                 defaults=dict(seed=SEED, budget=24000, allocation=allocation(SEED, 24000)),
-                parent=[2, 2], child_weight=WEIGHT,
+                parent=[2, 2], child_weight=WEIGHT, refinement_weight=DETAIL_WEIGHT,
+                diversity=dict(period=DIVERSITY_PERIOD, gap_tier=.25, profile_bins=4),
+                uncertainty="independent slots with uniform order and absorbing miss limits",
+                competition="shared named or numeric cue, unresolved after predicted crossings",
                 features={k: sorted(v) for k, v in KEYS.items()},
                 prior="remaining parent share across group, type and cue", crossing="best-edge-v1",
                 retries="half the distinguishing Beta(2,2) mean", variants_per_layout=3,
@@ -250,7 +254,7 @@ def rehearsal_run(config, out, submission):
     path = out / "manifest.json"
     if out.exists() and any(out.iterdir()):
         prior = read(path) if path.is_file() and not path.is_symlink() else None
-        require(isinstance(prior, dict) and prior.get("kind") == "four-way-v1"
+        require(isinstance(prior, dict) and prior.get("kind") == "four-way-v2"
                 and isinstance(prior.get("started"), str),
                 "directory belongs to another run. Use a fresh ID")
         verified(path)
@@ -287,7 +291,7 @@ def _resume(path, i, date, counts, config, history, previous):
 def train(config, data, out, submission):
     rehearsal_run(config, out, submission)
     manifest = fingerprint(config, data, config.training)
-    manifest["kind"] = "four-way-v1"
+    manifest["kind"] = "four-way-v2"
     path = out / "manifest.json"
     manifest["started"] = read(path)["started"] if path.exists() else now()
     manifest = sealed(manifest)
@@ -312,12 +316,12 @@ def train(config, data, out, submission):
             ranking = comparison["ranking"]
             commitment = _commitment(i, date, stats, comparison, previous)
             lock(out / "selections" / path.name, commitment)
-            prior = profile(counts, board)
+            prior = profile(counts, board, stats["support"])
             plan = _crossings(board, stats["support"], prior, counts, ranking[0])
             result, observations = _observed_trial(board, pool, f"round-{i}", date)
             after, readers, changes, report = update(counts, board, observations, plan)
-            updated = profile(after, board)
-            refs = contributions(i, board, observations, report)
+            updated = profile(after, board, stats["support"])
+            refs = contributions(i, board, observations, report, plan=plan)
             log = _round_log(i, date, now(), counts, after, readers, changes,
                              sessions=observations, prior=prior, updated=updated, plan=plan,
                              report=report, refs=refs, previous=previous, comparison=comparison,
@@ -338,7 +342,7 @@ def train(config, data, out, submission):
         counts, log = _resume(path, i, date, counts, config, history, previous)
         logs.append(log)
     current = fingerprint(config, data, config.training)
-    require(manifest == sealed(dict(current, kind="four-way-v1", started=manifest["started"])),
+    require(manifest == sealed(dict(current, kind="four-way-v2", started=manifest["started"])),
             "training inputs changed before freeze")
     lock(out / "frozen.json", _frozen(out, manifest, counts, logs))
     _logs(out, submission, logs, restore=True)
@@ -352,7 +356,7 @@ def _training(config, data, out, submission, submission_date):
     require((out / "frozen.json").is_file(), "complete training before evaluation")
     manifest = read(out / "manifest.json")
     current = fingerprint(config, data, config.training)
-    require(manifest == sealed(dict(current, kind="four-way-v1", started=manifest["started"])),
+    require(manifest == sealed(dict(current, kind="four-way-v2", started=manifest["started"])),
             "training inputs changed")
     counts, logs, history = {}, [], []
     for i, date in enumerate(config.training, 1):

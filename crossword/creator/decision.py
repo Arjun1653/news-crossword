@@ -1,24 +1,27 @@
 """Compare two selectors on one fixed pool, with no reader or referee inputs."""
 from ..contracts import LIMITS
-from ..learning import checked_state, profile
+from ..learning import VIEWS, checked_state, profile
 from ..recovery import summary
-from .crossings import project
+from .crossings import facts, project
 from .grid import reconstruct
 from .select import candidate_id, digest, rank, totals
 from .wording import conflict
 
-CRITERIA = ("worst_distance", "total_distance", "topic_coverage",
-            "informative_crossings", "source_diversity")
+CRITERIA = ("worst_distance", "total_distance", "worst_miss_probability",
+            "mean_miss_probability", "worst_quit_probability", "topic_coverage",
+            "informative_crossings", "source_diversity", "unresolved_competitors")
 
 
 def components(row):
-    worst, total, topics, information, sources, _ = row["score"]
-    return dict(zip(CRITERIA, (worst, total, -topics, -information, -sources), strict=True))
+    values = dict(zip(CRITERIA, row["score"][:-1], strict=True))
+    for key in ("topic_coverage", "informative_crossings", "source_diversity"):
+        values[key] = -values[key]
+    return values
 
 
 def result(row):
     return dict(id=row["id"], predicted=row["predicted"], distances=row["distances"],
-                components=components(row))
+                components=components(row), risk=row["risk"])
 
 
 def margin(winner, other):
@@ -59,10 +62,10 @@ def explain(current, initial, counts):
                 margin_over_original=margin(winner, old) if position != 1 else None)
 
 
-def _effects(board, row, original, state, decision, used):
+def _effects(board, row, original, state, decision, used, support):
     """Expose the inputs to both scores, including indirect changes via a crossing source."""
-    initial = profile({}, board)
-    estimates = profile(state, board)
+    initial = profile({}, board, support)
+    estimates = profile(state, board, support)
     slots = {}
     for name in LIMITS:
         details = {s.id: estimates[f"{name}/{s.id}"] for s in board.slots}
@@ -74,7 +77,7 @@ def _effects(board, row, original, state, decision, used):
                 or totals({name: after})[name] != row["predicted"][name]):
             raise ValueError("decision projections do not reconcile")
         for key, values in details.items():
-            for field in ("group", "answer_type", "cue"):
+            for field in VIEWS:
                 view = values[field]
                 if sum(view["counts"]):
                     used.add((field, view["key"]))
@@ -104,14 +107,13 @@ def compare_selectors(boards, candidates, counts, *, history=None):
         for row in current:
             key = row["id"]
             if key in (initial[0]["id"], current[0]["id"]):
-                effects[key] = _effects(boards[key], row, originals[key], state, decision, used)
+                effects[key] = _effects(boards[key], row, originals[key], state, decision, used, facts(candidates))
     links = None
     if history is not None:
         links = [item for item in history if item["retry"] == "distinguishing"
                  or any(item[field] == key for field, key in used)]
         # Each projection reuses outcomes. Reconcile each view separately.
-        for field, table in (("group", "groups"), ("answer_type", "types"), ("cue", "cues"),
-                             ("retry", "retries")):
+        for field, table in (VIEWS | {"retry": "retries"}).items():
             for key, counts_pair in state[table].items():
                 if (field, key) in used or (field == "retry" and key == "distinguishing"):
                     actual = [sum(r[field] == key and r["success"] is outcome for r in links)

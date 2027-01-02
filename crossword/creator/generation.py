@@ -5,8 +5,8 @@ from ..contracts import Article, Candidate, LIMITS, WORDS
 from ..learning import accessibility, checked_state
 from ..recovery import summary
 from .crossings import facts, letter_value, opportunities, project, rivals, routes
-from .features import answer_type, features
-from .grid import fact_bank, place, reconstruct, replay_layout, verify_steps
+from .features import answer_type, evidence
+from .grid import DIVERSITY_PERIOD, fact_bank, place, reconstruct, replay_layout, verify_steps
 from .select import breadth, candidate_id, digest, distance, layout_id, variants
 from .wording import conflict, verify_rendering
 
@@ -30,17 +30,18 @@ class Guidance:
 
     def __init__(self, entries, state, eligible=None):
         self.entries = entries
-        self.base = [{reader: accessibility(state, features(e, reader))["base"]
-                      for reader in LIMITS} for e in entries]
+        self.base = []
         self.opening = [None] * len(entries)
-        self.uniform = all(row == self.base[0] for row in self.base)
         self.coefficient = summary(state["retries"])["coefficient"]
         self.eligible = facts(entries) if eligible is None else eligible
         self.values = []
         for entry in entries:
             options = rivals(entry, self.eligible)
+            self.base.append({p: accessibility(state, evidence(entry, p, bool(options)))["base"]
+                              for p in LIMITS})
             self.values.append([letter_value(options, i, ch)[1]
                                 for i, ch in enumerate(entry.answer)])
+        self.uniform = all(row == self.base[0] for row in self.base)
         self.informative = any(any(row) for row in self.values)
 
     def __call__(self, chosen, unavailable, missing):
@@ -165,7 +166,22 @@ def _verify_arm(name, arm, settings, facts):
         raise ValueError(f"{name} layout paths do not reconcile")
     if len(arm["routes"]) != size or any(set(row) != set(LIMITS) for row in arm["routes"]):
         raise ValueError("missing layout routes")
-    return verify_steps(arm)
+    moves = verify_steps(arm)
+    diverse = []
+    if name == "guided" and facts > WORDS:
+        starts = 0
+        completed = False
+        for step, outcome in zip(arm["steps"], arm["outcomes"], strict=True):
+            depth = int(step.split(",", 1)[0])
+            if depth == 0:
+                starts += 1
+                if completed and starts % DIVERSITY_PERIOD == 0:
+                    diverse.append(starts)
+            if depth == WORDS-1 and outcome == "K":
+                completed = True
+    if arm.get("diverse_starts") != diverse:
+        raise ValueError("diversity schedule mismatch")
+    return moves
 
 
 def _replay_entries(trace, support):

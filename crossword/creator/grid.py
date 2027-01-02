@@ -6,6 +6,7 @@ import re
 from .clues import terms
 from ..contracts import INTERESTS, Puzzle, Slot, SIZE, WORDS
 
+DIVERSITY_PERIOD = 3
 DIRECTIONS = ((0, 1, "across"), (1, 0, "down"))
 
 
@@ -59,6 +60,10 @@ def positions(word, r, c, dr, dc, board, movable=False):
     for i, letter in enumerate(word):
         y, x = r + dr*i, c + dc*i
         if (y, x) in board:
+            # A new run may cross existing words, but cannot swallow an
+            # existing run in the same direction (for example SEA in SEALS).
+            if i and (y-dr, x-dc) in board:
+                return
             if board[y, x] != letter:
                 return
         elif (y-dc, x-dr) in board or (y+dc, x+dr) in board:
@@ -165,6 +170,18 @@ def place(entries, seed, budget, limit, guide=None):
     steps, outcomes = [], []
     guided = guide is not None and guide.informative
     paths, opening, starts = [], [], []
+    usage, profiles = Counter(), Counter()
+    diverse_starts = []
+    diversify = False
+    # Bucket the reader-specific difficulty vector, without relying on any outcomes.
+    buckets = [tuple(int(v * 4) for v in row.values()) for row in guide.base] if guide else []
+
+    def variety(n, score):
+        if not diversify or not score or score[0] == float("inf"):
+            return score
+        # Prefer a less-used answer within a quarter-word worst-gap tier.
+        # For uniform forecasts the seeded order is still the last tie-break.
+        return (score[0] // .25, usage[entries[n].answer], profiles[buckets[n]], *score)
 
     def charge(n, r, c, dr, dc, depth):
         nonlocal attempts
@@ -219,13 +236,16 @@ def place(entries, seed, budget, limit, guide=None):
                     _, edges = proposals.setdefault(move, (tie, []))
                     edges.extend(((other, n, i), (n, other, offset)))
                 else:
-                    local.append((priorities[n], tie, move))
+                    score = priorities[n]
+                    if diversify and not score:
+                        score = (0., 0.)
+                    local.append((variety(n, score), tie, move))
             for _, _, move in sorted(local):
                 yield move, best
         ranked = []
         for move, (tie, edges) in proposals.items():
             key, updated = guide.placement(priorities[move[0]], best, edges)
-            ranked.append((key, tie, move, updated))
+            ranked.append((variety(move[0], key), tie, move, updated))
         for _, _, move, updated in sorted(ranked):
             yield move, updated
 
@@ -275,7 +295,14 @@ def place(entries, seed, budget, limit, guide=None):
             order.sort(key=first.__getitem__, reverse=True)
             if not opening:
                 opening = list(reversed(order))
-        n = order.pop()
+        diversify = (guide is not None and len(entries) > WORDS and bool(paths)
+                     and (len(starts) + 1) % DIVERSITY_PERIOD == 0)
+        if diversify:
+            diverse_starts.append(len(starts) + 1)
+            n = min(reversed(order), key=lambda i: variety(i, first[i]))
+            order.remove(n)
+        else:
+            n = order.pop()
         starts.append(n)
         anchor = entries[n]
         dr, dc, _ = rng.choice(DIRECTIONS)
@@ -286,7 +313,10 @@ def place(entries, seed, budget, limit, guide=None):
         if search(board, [n], conflicts[n], (0, 0, last*dr, last*dc), min(budget, attempts+240),
                   owners, {}):
             outcomes[step] = "K"
-    return puzzles, dict(budget=budget, attempts=attempts, unused=budget-attempts,
+            if guide:
+                usage.update(entries[i].answer for i in paths[-1])
+                profiles.update(buckets[i] for i in paths[-1])
+    return puzzles, dict(diverse_starts=diverse_starts, budget=budget, attempts=attempts, unused=budget-attempts,
                          exhausted=attempts == budget, layout_limit=limit, layouts=len(puzzles),
                          opening=opening, starts=starts, attempts_by_fact=attempted,
                          blocked=blocked, backtracked=attempts-blocked-WORDS*len(paths),

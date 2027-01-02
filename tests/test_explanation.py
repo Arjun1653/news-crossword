@@ -55,12 +55,22 @@ class Diagnosis(TestCase):
         comparison = compare_selectors(boards, candidates, counts, history=refs)
         for reader, direction, expected in (("sports_fan", "higher", "appeared"),
                                             ("sports_fan", "lower", "unavailable"),
-                                            ("entertainment_fan", "higher", "unavailable"),
+                                            ("entertainment_fan", "higher", "appeared"),
                                             ("sports_fan", "in_band", "unavailable")):
             result = selection_check(dict(reader=reader, direction=direction), comparison)
             self.assertEqual(result["status"], expected)
             self.assertEqual(result["choice"], "changed")
             self.assertEqual(result["matching_options"], int(expected == "appeared"))
+
+    def test_improvement_for_one_reader_can_lose_the_joint_decision(self):
+        # Another reader would be left far below target on the alternative.
+        original = dict(predicted=dict(sports_fan=4., entertainment_fan=5.))
+        other = dict(predicted=dict(sports_fan=5., entertainment_fan=2.))
+        comparison = dict(ranking=[original, other], selection=dict(
+            candidates=2, original_choice_rescored=original, current=dict(winner=original),
+            status="unchanged"))
+        result = selection_check(dict(reader="sports_fan", direction="higher"), comparison)
+        self.assertEqual((result["status"], result["matching_options"]), ("missed", 1))
 
     def test_caution_requires_a_matching_guided_edit(self):
         board, candidates, pairs = controlled()
@@ -109,7 +119,7 @@ class ExplanationReplay(TestCase):
                 self.assertEqual(turns, ref["turns"])
                 word = next(w for w in c["puzzle"]["words"] if w["id"] == ref["word"])
                 self.assertEqual(events[turns[-1]-1]["guess"] == word["answer"], ref["success"])
-            for field in ("group", "answer_type", "cue"):
+            for field in ("group", "answer_type", "cue", "length", "context"):
                 increments = [sum(field in r["views"] and r["success"] == hit for r in refs)
                               for hit in (True, False)]
                 old = lesson["before"][field]["counts"]
@@ -120,14 +130,19 @@ class ExplanationReplay(TestCase):
                 self.assertEqual(row["stop"] == "quit", play["gave_up"])
                 self.assertEqual(len(row["unobserved"]), log["readers"][reader]["unattempted"])
 
-        # An individual miss can coincide with a pooled increase.
+        # All five views of the first lesson are hand-checkable.
         example = self.rounds[0]["log"]["explanation"]["update"]
-        self.assertFalse(example["success"])
-        self.assertEqual(example["after"]["group"]["counts"], [14, 2])
-        parent = Fraction(16, 20)
-        raw = float((parent + (21+4*parent)/28 + (14+4*parent)/20)/3)
-        self.assertAlmostEqual(example["after"]["raw"], raw)
-        self.assertAlmostEqual(example["after"]["base"], raw + .15 * 4/20 * (1+4/28+4/20)/3)
+        self.assertTrue(example["success"])
+        row = example["after"]
+        self.assertEqual(row["group"]["counts"], [12, 4])
+        self.assertEqual(row["length"]["counts"], [18, 0])
+        self.assertEqual(row["context"]["counts"], [12, 4])
+        parent = Fraction(14, 20)
+        raw = float((parent + (18+4*parent)/28 + (12+4*parent)/20)/3)
+        pooled = raw + .15 * 4/20 * (1+4/28+4/20)/3
+        self.assertAlmostEqual(row["raw"], raw)
+        self.assertAlmostEqual(row["pooled"], pooled)
+        self.assertAlmostEqual(row["base"], ((18+12*pooled)/30 + (12+12*pooled)/28)/2)
 
     def test_chain_unavailable_miss_and_worse_play_despite_forecast(self):
         explanations = [c["log"]["explanation"] for c in self.rounds]
@@ -142,14 +157,14 @@ class ExplanationReplay(TestCase):
             self.assertEqual(follow["group_play"]["previous"], previous["group_play"])
             self.assertEqual(follow["play"]["current"], x["observed"][previous["reader"]]["solved"])
         second = explanations[1]["follow_through"]
-        self.assertEqual(second["selection"]["status"], "missed")
-        self.assertEqual(second["selection"]["choice"], "unchanged")
-        self.assertEqual(second["selection"]["matching_options"], 29)
-        self.assertEqual(second["search"]["guided_attempts"], 3473)
-        self.assertEqual(second["play"]["movement"], "closer")
+        self.assertEqual(second["selection"]["status"], "unavailable")
+        self.assertEqual(second["selection"]["choice"], "changed")
+        self.assertEqual(second["selection"]["matching_options"], 0)
+        self.assertEqual(second["search"]["guided_attempts"], 3279)
+        self.assertEqual(second["play"]["movement"], "farther")
         fourth = explanations[3]["follow_through"]
         self.assertEqual(fourth["selection"]["status"], "appeared")
-        self.assertEqual(fourth["play"]["movement"], "farther")
+        self.assertEqual(fourth["play"]["movement"], "same_distance")
         self.assertEqual(fourth["wording"]["direct/entity/event"]["status"], "unavailable")
         self.assertEqual(explanations[-1]["expectation"]["status"], "untested_final")
         self.assertEqual(explanations[-1]["follow_through"]["round"], 4)
@@ -171,13 +186,13 @@ class ExplanationReplay(TestCase):
         with (patch.object(runner, "sessions", side_effect=AssertionError("played")),
               patch.object(runner, "prepare", side_effect=AssertionError("regenerated"))):
             self.assertEqual(check(second | {"traces": None}), (second["after"], second["log"]))
-            for path, value in ((("summary",), "invented"), (("expectation", "direction"), "higher"),
+            for path, value in ((("summary",), "invented"), (("expectation", "direction"), "lower"),
                                 (("observed", "sports_fan", "solved"), 8),
                                 (("diagnosis", "sports_fan", "difficulty"), "invented"),
                                 (("update", "contributing_attempts"), []),
                                 (("follow_through", "selection", "status"), "appeared"),
                                 (("follow_through", "search", "guided_attempts"), -1),
-                                (("follow_through", "play", "movement"), "farther")):
+                                (("follow_through", "play", "movement"), "closer")):
                 forged = deepcopy(second)
                 target = forged["log"]["explanation"]
                 for part in path[:-1]:

@@ -45,7 +45,7 @@ class Selection(TestCase):
             choice = comparison["selection"]
             self.assertEqual(state, prior)
             self.assertEqual(choice["initial"]["winner"]["id"], candidate_id(b))
-            self.assertEqual(choice["initial"]["margin"]["criterion"], "informative_crossings")
+            self.assertEqual(choice["initial"]["margin"]["criterion"], "worst_miss_probability")
             self.assertEqual(boards[choice["selected"]], expected)
             self.assertEqual(choice["current"]["margin"]["criterion"], "worst_distance")
             self.assertEqual(choice["changed"], not reverse)
@@ -54,9 +54,9 @@ class Selection(TestCase):
             if not reverse:
                 gains = choice["margin_over_original"]["distance_reduction"]
                 self.assertGreater(gains["sports_fan"], 0)
-                self.assertLess(gains["entertainment_fan"], 0)
+                self.assertGreater(gains["entertainment_fan"], 0)
             self.assertAlmostEqual(choice["current"]["margin"]["advantage"]["worst_distance"],
-                                   .044004938272 if reverse else .036885493827)
+                                   .054582055899 if reverse else .135713691701)
             evidence = comparison["evidence"]
             self.assertEqual(evidence["prior_attempts"], refs)
             self.assertEqual(set(evidence["effects"]), {candidate_id(b), candidate_id(expected)})
@@ -79,13 +79,13 @@ class Selection(TestCase):
         for board in pair.values():
             self.assertEqual(set(board.entries), set(entries))
         for retries, targets in (([0, 6], 2), ([6, 0], 1)):
-            state = history([11, 3], [11, 3])
+            state = history([10, 4], [10, 4])
             state["retries"]["distinguishing"] = retries
             result = compare_selectors(pair, entries, state)
             winner = result["ranking"][0]
             self.assertEqual(len({e["target"] for e in winner["edges"] if e["value"]}), targets)
             # ROLE and GOAL are ordinary terms, six entries have no type.
-            base, ordinary = Fraction(13, 18), Fraction(146, 180)
+            base, ordinary = Fraction(12, 18), Fraction(136, 180)
             coefficient = Fraction(2 + retries[0], 20)
             expected = 6*base + 2*ordinary + coefficient * base * (1-ordinary)
             if targets == 2:
@@ -95,7 +95,8 @@ class Selection(TestCase):
             self.assertIsNone(result["evidence"]["prior_attempts"])
 
     def test_tie_singleton_and_missing_choices(self):
-        items = fixture()
+        # Unique numeric cues prevent shared-context competition breaking this tie.
+        items = [replace(e, clue=f"entry {i}") for i, e in enumerate(fixture())]
         boards = generate(items, 5, 10000, 5)[0]
         options = {candidate_id(b): b for b in boards}
         state = history([4, 3], [4, 3])
@@ -173,7 +174,8 @@ class Selection(TestCase):
                 for key in ("initial_ranking", "ranking"):
                     self.assertEqual(sorted(r["id"] for r in result[key]), sorted(boards))
                     for r in result[key]:
-                        self.assertEqual(set(r), {"id", "score", "predicted", "distances", "edges"})
+                        self.assertEqual(set(r), {"id", "score", "predicted", "distances", "edges",
+                                                  "risk", "competition"})
                 self.assertEqual(result["selection"]["pool_digest"], pools[-1])
                 self.assertEqual((boards, stats), original)
         self.assertNotEqual(*pools)
@@ -232,6 +234,9 @@ class SelectionReplay(TestCase):
                     (("ranking", -1, "predicted", "sports_fan"), 0),
                     (("initial_ranking", 1, "score", 0), -1),
                     (("ranking", 1, "edges"), []),
+                    (("ranking", 1, "risk", "sports_fan", "band"), -1),
+                    (("ranking", 1, "competition"), {"invalid": 1}),
+                    (("contributions", 0, "context"), "invalid"),
                     (("ranking", 1, "words_solved"), 8),
                     (("log", "selection", "current", "margin", "criterion"), "fake"),
                     (("log", "selection", "initial", "tied_leaders"), []),

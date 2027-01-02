@@ -10,7 +10,8 @@ from ..learning import accessibility, checked_state
 from ..recovery import summary
 from .crossings import facts, opportunities, project, rivals
 from .clues import CAP
-from .features import features, kind
+from .features import evidence, kind
+from .risk import Competition, distribution
 from .wording import Wording, conflict, distance, forecast
 
 
@@ -92,11 +93,16 @@ def totals(projection):
             for reader, scores in projection.items()}
 
 
-def objective(predicted, coverage, information, sources, key):
+def objective(predicted, coverage, information, sources, key, risk=None, pressure=0.):
     # Match the search precision. Never quantize individual reader forecasts
     # before measuring distances or add rounded per-reader gaps.
     gaps = forecast(predicted)
-    return (gaps["worst"], gaps["total"], -coverage, -round(information, 12), -sources, key)
+    misses = [1-r["band"] for r in (risk or {}).values()]
+    worst = max(misses, default=0.)
+    average = fsum(misses) / len(misses) if misses else 0.
+    quit_risk = max((r["quit"] for r in (risk or {}).values()), default=0.)
+    return (gaps["worst"], gaps["total"], round(worst, 12), round(average, 12),
+            round(quit_risk, 12), -coverage, -round(information, 12), -sources, round(pressure, 12), key)
 
 
 def rank(boards, candidates, counts):
@@ -105,26 +111,33 @@ def rank(boards, candidates, counts):
     current = checked_state(counts)
     coefficient = summary(current["retries"])["coefficient"]
     eligible = facts(candidates)
+    competition = Competition(candidates)
     bases = {}
 
-    def score_entry(entry, persona):
+    def score_entry(entry, persona, contested):
         key = (entry.answer, entry.clue, entry.article.title, entry.article.topic, entry.style, persona)
         if key not in bases:
-            bases[key] = accessibility(current, features(entry, persona))["base"]
+            bases[key] = accessibility(current, evidence(entry, persona, contested))["base"]
         return bases[key]
 
     for key, board in boards.items():
-        edges = opportunities(board, eligible, cache)["edges"]
+        plan = opportunities(board, eligible, cache)
+        edges = plan["edges"]
         projection = {}
         for persona in LIMITS:
-            base = {s.id: score_entry(e, persona)
+            base = {s.id: score_entry(e, persona, bool(plan["rivals"][s.id]))
                     for s, e in zip(board.slots, board.entries, strict=True)}
             projection[persona] = project(edges, base, coefficient)
         predicted = totals(projection)
         coverage = len(set(INTERESTS) & {e.article.topic for e in board.entries})
         information = fsum(e["value"] or 0 for e in edges)
         sources = len({e.article.url for e in board.entries})
-        score = objective(predicted, coverage, information, sources, key)
+        risk = {p: distribution((r["q"] for r in rows.values()), LIMITS[p])
+                for p, rows in projection.items()}
+        rivals_left = competition.pressure(board, edges, projection)
+        pressure = fsum(row["unresolved"] for row in rivals_left.values())
+        score = objective(predicted, coverage, information, sources, key, risk, pressure)
         records.append(dict(id=key, score=score, predicted=predicted, edges=edges,
+                            risk=risk, competition=rivals_left,
                             distances={p: distance(v) for p, v in predicted.items()}))
     return sorted(records, key=lambda rec: rec["score"])

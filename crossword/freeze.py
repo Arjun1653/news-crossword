@@ -51,7 +51,7 @@ def rehearsal_only(config):
 
 # Pin the reviewed creator and analysis independently of local fixture dates.
 # The run manifest additionally binds the full engine.
-ANALYSIS = "867fd19834ef5df9f8368d698e2de216b61b8c5b7356e62e62dcc9f8eeae76af"
+ANALYSIS = "294bcc273e41527e4cab54b93e8497350320afe947890681337d6daf28a7918f"
 
 
 def analysis_lock(source, plan):

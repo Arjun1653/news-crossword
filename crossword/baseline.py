@@ -59,7 +59,7 @@ def run(config, data, root, run_id):
         require(prior.get("choice") == choice
                 and digest(prior.get("selection")) == digest(search["selection"]),
                 "baseline selection changed")
-    plan = runner._crossings(board, search["support"], profile({}, board), {}, search["ranking"][0])
+    plan = runner._crossings(board, search["support"], profile({}, board, search["support"]), {}, search["ranking"][0])
     result = runner.trial(board, pool, "player-development", date)
     plays = result["puzzle"]["plays"]
     observed = recovery.measure(board, observe(board, plays), plan)

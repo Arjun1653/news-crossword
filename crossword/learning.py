@@ -2,12 +2,16 @@
 from copy import deepcopy
 
 from .contracts import LIMITS
-from .creator.features import KEYS, WARNING_PATTERNS, features
+from .creator.crossings import rivals
+from .creator.features import KEYS, WARNING_PATTERNS, evidence
 from .observations import Session
 from . import recovery
 
 
-RULE = "accessibility-v3"
+RULE = "accessibility-v4"
+DETAIL_WEIGHT = 12  # one board can contribute three highly correlated outcomes per slot
+VIEWS = {"group": "groups", "answer_type": "types", "cue": "cues",
+         "length": "lengths", "context": "contexts"}
 WEIGHT = 4  # parent strength and low-support reporting threshold
 ANCHORS = dict(headline=.90, entity=.65, own_detail=.80, other_detail=.20, unknown=.50)
 
@@ -23,7 +27,7 @@ def anchor(tags):
 
 
 def empty_state():
-    return dict(version=RULE, observations=0, groups={}, types={}, cues={},
+    return dict(version=RULE, observations=0, groups={}, types={}, cues={}, lengths={}, contexts={},
                 retries={key: [0, 0] for key in recovery.GROUPS}, warnings={})
 
 
@@ -53,7 +57,7 @@ def checked_state(counts):
             or any(type(n) is not int or n < 1 for n in warnings.values())
             or 2 * sum(warnings.values()) > counts["observations"]):
         raise ValueError("invalid ambiguity counts")
-    for table, axis in (("types", 1), ("cues", 0)):
+    for table, axis in (("types", 1), ("cues", 0), ("lengths", 1), ("contexts", 0)):
         # Even with unsupported tags, neither projection can invent successes
         # or failures in any headline exposure or interest bucket.
         for bucket in {key.split("/")[0] for key in counts[table]}:
@@ -64,6 +68,18 @@ def checked_state(counts):
                            if key.split("/")[0] == bucket)
                 if used > available:
                     raise ValueError("child counts exceed available outcomes")
+    for key, pair in counts["types"].items():
+        for i in (0, 1):
+            if sum(v[i] for k, v in counts["lengths"].items() if k.startswith(key + "/")) > pair[i]:
+                raise ValueError("length counts exceed available type outcomes")
+    if any(k.rsplit("/", 1)[0] not in counts["types"] for k in counts["lengths"]):
+        raise ValueError("length counts without type evidence")
+    for key in {k.rsplit("/", 1)[0] for k in counts["contexts"]}:
+        for i in (0, 1):
+            def subtotal(table):
+                return sum(v[i] for k, v in counts[table].items() if k.startswith(key + "/"))
+            if subtotal("contexts") > subtotal("groups"):
+                raise ValueError("context counts exceed available outcomes")
     return counts
 
 
@@ -96,16 +112,32 @@ def accessibility(counts, tags):
 
     share = remaining(group) * (1 + remaining(family) + remaining(cue)) / 3
     start = anchor(tags)
-    return dict(group=group, answer_type=family, cue=cue, raw=base,
-                anchor=start, prior_share=share, base=base + (start - .5) * share)
+    pooled = base + (start - .5) * share
+
+    def refine(table, key):
+        row = view(table, key)
+        hits, misses = row["counts"]
+        n = hits + misses
+        row["p"] = (hits + DETAIL_WEIGHT * pooled) / (n + DETAIL_WEIGHT) if n else pooled
+        return row
+
+    length = refine("lengths", getattr(tags, "length", None))
+    context = refine("contexts", getattr(tags, "context", None))
+    # These projections reuse attempts. Average their deviations, never add counts.
+    adjusted = pooled + ((length["p"] - pooled) + (context["p"] - pooled)) / 2
+    return dict(group=group, answer_type=family, cue=cue, raw=base, pooled=pooled,
+                length=length, context=context, anchor=start, prior_share=share, base=adjusted)
 
 
-def profile(counts, board):
+def profile(counts, board, eligible=()):
     """Record estimates for the selected board only, including unsupported tags."""
     current = checked_state(counts)
-    return {f"{name}/{slot.id}": accessibility(current, features(entry, name))
-            for name in LIMITS
-            for slot, entry in zip(board.slots, board.entries, strict=True)}
+    result = {}
+    for slot, entry in zip(board.slots, board.entries, strict=True):
+        contested = bool(rivals(entry, eligible))
+        for name in LIMITS:
+            result[f"{name}/{slot.id}"] = accessibility(current, evidence(entry, name, contested))
+    return result
 
 
 def update(before, board, sessions: tuple[Session, ...], plan):
@@ -126,11 +158,11 @@ def update(before, board, sessions: tuple[Session, ...], plan):
             if word.solved is None:
                 continue
             key = word.word
-            tags = features(entries[key], name)
+            tags = evidence(entries[key], name, bool(plan["rivals"][key]))
             outcome = int(not word.solved)
             after["observations"] += 1
-            for table, label in (("groups", tags.group), ("types", tags.answer_type),
-                                 ("cues", tags.cue)):
+            for field, table in VIEWS.items():
+                label = getattr(tags, field)
                 if label is not None:
                     after[table].setdefault(label, [0, 0])[outcome] += 1
             grouped.setdefault(tags.group, [[], []])[outcome].append(f"{name}/{key}")
@@ -150,11 +182,12 @@ def update(before, board, sessions: tuple[Session, ...], plan):
     return after, readers, changes, report
 
 
-def contributions(number, board, sessions, report):
+def contributions(number, board, sessions, report, *, plan=None):
     """Index only attempted words. Turn references resolve to public plays in earlier rounds."""
+    bank = plan["rivals"] if plan else {s.id: rivals(e, ()) for s, e in zip(board.slots, board.entries, strict=True)}
     retries = {(r["reader"], r["word"]): r["category"] for r in report["retries"]}
     return [dict(round=number, reader=s.persona, word=w.word, turns=list(w.turns),
                  success=w.solved, retry=retries.get((s.persona, w.word)),
-                 **features(e, s.persona)._asdict())
+                 **evidence(e, s.persona, bool(bank[w.word]))._asdict())
             for s in sessions for w, e in zip(s.words, board.entries, strict=True)
             if w.solved is not None]
