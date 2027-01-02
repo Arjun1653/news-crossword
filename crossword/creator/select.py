@@ -20,10 +20,11 @@ def distance(score):
     return max(5 - score, 0, score - 6)
 
 
-def variants(boards, candidates):
+def variants(boards, candidates, audit=None):
     """Offer the same layout with different levels of context where available."""
     lookup = {(c.article.url, c.answer, c.style): c for c in candidates}
     result = {}
+    rejected = Counter()
     # Prefer two footholds per interest. Never fabricate another story to
     # reach the quota on a sparse date, and never consult player scores.
     def breadth(board):
@@ -40,6 +41,7 @@ def variants(boards, candidates):
     for board in boards:
         direct = [lookup.get((e.article.url, e.answer, "direct")) for e in board.entries]
         if None in direct:
+            rejected["missing_direct"] += 3
             continue
         for mode in ("direct", "indirect", "mixed"):
             entries = tuple(
@@ -50,14 +52,22 @@ def variants(boards, candidates):
             words = {e.answer for e in entries}
             if (any(words.intersection(terms(e.clue)) for e in entries)
                     or len({normal(e.clue) for e in entries}) != len(entries)):
+                rejected["clue_conflict"] += 1
                 continue
             slots = tuple(replace(s, clue=e.clue) for s, e in zip(board.slots, entries))
-            result[digest([board.grid, [(e.article.url, e.clue) for e in entries]])] = (
-                replace(board, slots=slots, entries=entries))
+            key = digest([board.grid, [(e.article.url, e.clue) for e in entries]])
+            if key in result:
+                rejected["duplicate"] += 1
+                continue
+            result[key] = replace(board, slots=slots, entries=entries)
     if not result:
         raise ValueError("No board passed the cross-clue disclosure checks")
     best = max(map(breadth, result.values()))
-    return {key: board for key, board in result.items() if breadth(board) == best}
+    kept = {key: board for key, board in result.items() if breadth(board) == best}
+    if audit is not None:
+        rejected["editorial"] = len(result) - len(kept)
+        audit.update(attempts=3 * len(boards), rejected=dict(rejected), kept=len(kept))
+    return kept
 
 
 def alternatives(entry, candidates):

@@ -87,10 +87,10 @@ class LearningTests(TestCase):
             out = data / "runs" / "rehearsal"
             release = out / "submission"
             original = runner.prepare
-            def interrupt(config, date, root):
+            def interrupt(config, date, root, **kwargs):
                 if date == config.training[2]:
                     raise InterruptedError
-                return original(config, date, root)
+                return original(config, date, root, **kwargs)
             with patch.object(runner, "prepare", interrupt), self.assertRaises(InterruptedError):
                 runner.train(cfg, data, out, release)
             self.assertEqual(len(list((out / "rounds").glob("*.json"))), 2)

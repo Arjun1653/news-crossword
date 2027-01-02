@@ -1,6 +1,6 @@
 from .creator.clues import extract, terms
-from .creator.grid import generate
-from .creator.select import digest, rank, variants
+from .creator.generation import construct
+from .creator.select import rank
 from .news import load_pool
 
 
@@ -16,26 +16,25 @@ def support(entry):
                 corroboration=paragraph)
 
 
-def prepare(config, date, root):
+def prepare(config, date, root, *, generation_state=None):
     pool, skipped = load_pool(date, root)
     audit = []
     candidates, rejected = extract(pool, audit)
     if len({c.article.url for c in candidates}) < 8:
-        raise ValueError(f"Need clues from eight different stories on {date}. "
+        raise ValueError(f"Fact bank failed (0/{config.search_budget} placements). "
+                         f"Need clues from eight different stories on {date}. "
                          f"Found {len({c.article.url for c in candidates})}. "
                          f"Rejections {rejected}. Expand the approved same-day sources.")
-    layouts, tried = generate(candidates, config.seed, config.search_budget)
-    boards = variants(layouts, candidates)
+    boards, search = construct(candidates, config.seed, config.search_budget,
+                               {} if generation_state is None else generation_state)
     evidence = dict(rejections=audit, support=[support(c) for c in candidates],
                     articles=len(pool), skipped=skipped, clue_rejections=rejected,
-                    clues=len(candidates), placements=tried, layouts=len(layouts),
-                    candidates=len(boards), pool_digest=digest(sorted(boards)),
-                    search_exhausted=tried >= config.search_budget)
+                    clues=len(candidates), **search)
     return pool, candidates, boards, evidence
 
 
-def build(config, date, root, counts):
-    pool, candidates, boards, evidence = prepare(config, date, root)
+def build(config, date, root, counts, *, generation_state=None):
+    pool, candidates, boards, evidence = prepare(config, date, root, generation_state=generation_state)
     records = rank(boards, candidates, counts)
     evidence["ranking"] = records
     return boards[records[0]["id"]], pool, evidence

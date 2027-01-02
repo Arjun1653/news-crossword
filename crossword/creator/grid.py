@@ -1,5 +1,6 @@
 """Bounded placement over a sparse board. Validate independently by scanning runs."""
 from collections import Counter, defaultdict
+from hashlib import sha256
 import random
 import re
 from .clues import terms
@@ -67,13 +68,8 @@ def positions(word, r, c, dr, dc, board, movable=False):
     return fresh
 
 
-def generate(candidates, seed, budget, limit=72):
-    """Search on movable coordinates, charging each placement against a fixed budget.
-
-    The first word need not commit the puzzle to a corner. A span can grow in
-    either direction until it reaches nine. Translate only at the final scan.
-    """
-    rng = random.Random(seed)
+def fact_bank(candidates):
+    """One stable index per source and answer, regardless of wording count."""
     unique = {}
     for entry in sorted(candidates, key=lambda e: (e.article.url, e.answer, e.style, e.clue)):
         if not re.fullmatch("[A-Z]{3,9}", entry.answer):
@@ -82,6 +78,20 @@ def generate(candidates, seed, budget, limit=72):
     entries = list(unique.values())
     if len({e.article.url for e in entries}) < WORDS or len({e.answer for e in entries}) < WORDS:
         raise ValueError("need eight distinct answers from eight independent stories")
+    return entries
+
+
+def generate(candidates, seed, budget, limit=72):
+    """The standalone, seeded layout search used by the structural tests."""
+    boards, trace = place(fact_bank(candidates), seed, budget, limit)
+    if not boards:
+        raise ValueError(f"No legal grid within {trace['attempts']} placements. Expand same-day coverage")
+    return boards, trace["attempts"]
+
+
+def place(entries, seed, budget, limit, guide=None):
+    """Search one allocation on movable coordinates. A second allocation may still succeed."""
+    rng = random.Random(seed)
     index = defaultdict(list)
     for n, entry in enumerate(entries):
         for i, ch in enumerate(entry.answer):
@@ -95,23 +105,42 @@ def generate(candidates, seed, budget, limit=72):
         or e.clue.casefold() == other.clue.casefold())} for i, e in enumerate(entries)]
     required = set(INTERESTS) & {e.article.topic for e in entries}
     puzzles, signatures = [], set()
-    attempts = 0
+    attempted = [0] * len(entries)
+    attempts = blocked = duplicates = 0
+    sequence = sha256()
+    paths, opening, starts = [], [], []
+
+    def charge(n, r, c, dr, dc, depth):
+        nonlocal attempts
+        attempts += 1
+        attempted[n] += 1
+        sequence.update(f"{depth},{n},{r},{c},{dr},{dc}\n".encode())
+
+    def priority(placed, used, missing, n):
+        if guide is None:
+            return ()
+        return guide(placed + [n], used | conflicts[n], missing - {entries[n].article.topic})
 
     def search(board, placed, used, bounds, stop):
-        nonlocal attempts
+        nonlocal blocked, duplicates
         top, left, bottom, right = bounds
         if len(placed) == WORDS:
             dy = (SIZE - 1 - bottom + top) // 2 - top
             dx = (SIZE - 1 - right + left) // 2 - left
             grid = tuple("".join(board.get((y-dy, x-dx), "#") for x in range(SIZE))
                          for y in range(SIZE))
-            if grid not in signatures:
-                puzzles.append(reconstruct(grid, placed))
-                signatures.add(grid)
+            # The same fill can be supported by different news stories.
+            signature = grid, tuple(sorted(placed))
+            if signature not in signatures:
+                puzzles.append(reconstruct(grid, [entries[i] for i in placed]))
+                paths.append(placed)
+                signatures.add(signature)
                 return True
+            duplicates += 1
             return False
-        counts = Counter(e.article.topic for e in placed)
+        counts = Counter(entries[i].article.topic for i in placed)
         missing = required - counts.keys()
+        priorities = {}
         anchors = list(board.items())
         rng.shuffle(anchors)
         for (y, x), letter in anchors:
@@ -137,30 +166,42 @@ def generate(candidates, seed, budget, limit=72):
                 if hi-lo >= SIZE or ri-le >= SIZE:
                     continue
                 deficit = max(0, 2 - counts[entry.article.topic]) if entry.article.topic in required else 0
-                priority = rng.random() + .13 * last - .29 * deficit
-                options.append((priority, n, r, c, (lo, le, hi, ri)))
-            for _, n, r, c, span in sorted(options):
+                if n not in priorities:
+                    priorities[n] = priority(placed, used, missing, n)
+                tie = rng.random() + .13 * last - .29 * deficit
+                options.append((priorities[n], tie, n, r, c, (lo, le, hi, ri)))
+            for _, _, n, r, c, span in sorted(options):
                 if attempts >= stop:
                     return False
-                attempts += 1
+                charge(n, r, c, dr, dc, len(placed))
                 entry = entries[n]
                 fresh = positions(entry.answer, r, c, dr, dc, board, movable=True)
-                if fresh and search(board | fresh, placed + [entry], used | conflicts[n], span, stop):
+                if not fresh:
+                    blocked += 1
+                elif search(board | fresh, placed + [n], used | conflicts[n], span, stop):
                     return True
         return False
 
     order = []
+    first = [priority([], set(), required, i) for i in range(len(entries))]
     while attempts < budget and len(puzzles) < limit:
         if not order:
             order = list(range(len(entries)))
             rng.shuffle(order)
+            order.sort(key=first.__getitem__, reverse=True)
+            if not opening:
+                opening = list(reversed(order))
         n = order.pop()
+        starts.append(n)
         anchor = entries[n]
         dr, dc, _ = rng.choice(DIRECTIONS)
+        charge(n, 0, 0, dr, dc, 0)
         board = positions(anchor.answer, 0, 0, dr, dc, {})
         last = len(anchor.answer) - 1
-        attempts += 1
-        search(board, [anchor], conflicts[n], (0, 0, last*dr, last*dc), min(budget, attempts+240))
-    if not puzzles:
-        raise ValueError(f"No legal grid within {attempts} placements. Expand same-day coverage")
-    return puzzles, attempts
+        search(board, [n], conflicts[n], (0, 0, last*dr, last*dc), min(budget, attempts+240))
+    return puzzles, dict(budget=budget, attempts=attempts, unused=budget-attempts,
+                         exhausted=attempts == budget, layout_limit=limit, layouts=len(puzzles),
+                         opening=opening, starts=starts, attempts_by_fact=attempted,
+                         blocked=blocked, backtracked=attempts-blocked-WORDS*len(paths),
+                         duplicate_layouts=duplicates, paths=paths,
+                         placement_digest=sequence.hexdigest())

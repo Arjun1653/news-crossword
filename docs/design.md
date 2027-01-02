@@ -10,9 +10,28 @@ The creator combines a small editorial vocabulary with explicit relations from t
 
 These are bounded heuristics. A publisher can change its markup, a full-looking text can be a teaser, and a rule can misread a quotation or a name. The system cannot independently authenticate a user-supplied snapshot. Unfamiliar writing styles may leave too few candidates. Review source quality before training and keep a fixed, documented collection policy. If search fails, the command stops with diagnostics.
 
+### Guided answer search
+
+The creator extracts the same eligible facts for a date regardless of past scores. Each source and answer pair gets one index in a sorted bank. A second wording cannot give an answer an extra chance to start a layout. The guided search uses the direct wording to estimate each reader's [base accessibility](#learning-from-attempted-words) for that fact.
+
+For an opening or a possible next answer at a crossing, the creator adds the estimates for the proposed entries and fills the remaining slots with the mean of the still eligible options. For example, a reader with 2.4 predicted solves from four entries and a remaining mean of 0.7 has a projected total of 5.2. The forecast excludes known source, answer and clue conflicts. When all remaining slots are needed for missing interests, only those interests contribute to the mean. This is an approximation. The remaining facts can still conflict with one another or fail to fit the grid.
+
+The guided search first minimises the largest reader distance from 5–6, then the sum of those distances. Equal projections keep the seeded ordering, including the existing preference for shorter words and underrepresented interests at a crossing. The selector is a separate input. Changing its state alone leaves the candidate pool unchanged.
+
+| Search | Placement attempts | Completed layouts | Ordering |
+|---|---:|---:|---|
+| Guided | 18,000 | 54 | Projected distance, then seeded order |
+| Neutral | 6,000 | 18 | Independent seeded order without feedback |
+
+These provisional limits divide the original 24,000 attempts and 72 layouts. Both initial and learned generators use the same limits. Neutral exploration receives the integer part of one quarter of the attempt budget and its own random stream derived from the configured seed. Each search stops at its own first limit. Unused capacity stays unused. A failed or backtracked placement still consumes an attempt.
+
+In the private creator JSON, `search.generation.bank` lists the facts, topics, families, reader estimates and opening forecasts. Under `arms.guided` and `arms.neutral`, `opening` is the initial preference order, `starts` lists the actual starting indices, `attempts_by_fact` counts placement calls and `paths` records each completed layout in construction order. The placement digest covers every attempt, including rejected positions. Match `layout_ids` to `candidate_layouts` to identify the origins of a retained board.
+
+The creator combines the two sets of layouts, removing duplicates with the same grid and supporting sources. Up to three renderings per unique layout give a ceiling of 216 proposals. The final editorial filter operates on the union, so an unchanged neutral layout can still fall out of the final pool. Checkpoint replay reconciles the allocation, totals, state and candidate IDs for both selectors without another search.
+
 ### Search and ranking
 
-The search starts on a movable board. Every new entry crosses a placed word and the full span must fit nine rows and columns. Each attempted placement consumes a fixed budget. After placement the board is centred, scanned again, numbered in reading order and checked for connectivity. Each layout has eight distinct answers from eight different articles. Rendering considers direct, indirect and mixed styles and rejects clues that disclose another entry. Before scoring, the creator favours two entries per interest where possible, fewer repeated headline names and a variety of clue forms. A stable seed produces the same candidate pool independently of reader results.
+The search starts on a movable board. Every new entry crosses a placed word and the full span must fit nine rows and columns. After placement the board is centred, scanned again, numbered in reading order and checked for connectivity. Each layout has eight distinct answers from eight different articles. Rendering considers direct, indirect and mixed styles and rejects clues that disclose another entry. Before scoring, the creator favours two entries per interest where possible, fewer repeated headline names and a variety of clue forms. The same input snapshot, seed, settings and generation state reproduce the candidate pool without consulting the current day's readers.
 
 Each entry starts with a [base accessibility estimate](#learning-from-attempted-words) for each reader. A crossing's estimated value is the share of plausible alternatives excluded by that letter. The creator uses same-length near synonyms and same-kind names or works with shared context. An empty rival set contributes zero and appears as unavailable in the proof.
 

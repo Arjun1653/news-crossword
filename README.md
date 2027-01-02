@@ -54,6 +54,10 @@ To check a retry, find its `previous_turn` in the same reader's attempts. Each `
 
 ### Check how feedback affects the next choice
 
+Run `python -m unittest discover -s tests -p test_generation.py -v` to isolate answer generation. Two fictional histories have the same overall success counts. Swapping which type of answer succeeded changes the first fact tried and the resulting candidate set. Both searches use the same neutral exploration. The comparison finishes before selection or play.
+
+To inspect a development search, open `search.generation` in the creator's private evidence JSON. The [search guide](docs/design.md#guided-answer-search) explains the fact indices, projected scores, search limits and discarded proposals. The development command always starts from empty evidence.
+
 Run `python -m unittest discover -s tests -p test_accessibility.py -v` offline. One example holds all eight parent estimates fixed and reverses which cue has more successful attempts. The two fictional boards swap rank without playing either one. Another example checks that a retry counts just once and an unreached clue adds no evidence.
 
 The development preview starts with no previous observations, so each base estimate is 0.5. The [scoring rules](docs/design.md#learning-from-attempted-words) explain how the synthetic rehearsal updates them.

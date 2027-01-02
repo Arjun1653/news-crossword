@@ -221,10 +221,10 @@ class LegacyBoundaryTests(TestCase):
                 runner.train(cfg, root, out, root / "submission")
             # Stop after the first synthetic checkpoint.
             real = runner.prepare
-            def once(config, date, data):
+            def once(config, date, data, **kwargs):
                 if date != cfg.training[0]:
                     raise InterruptedError
-                return real(config, date, data)
+                return real(config, date, data, **kwargs)
             with patch.object(runner, "prepare", once), self.assertRaises(InterruptedError):
                 runner.train(cfg, root, out, release)
             record = runner.read(out / "rounds/1.json")

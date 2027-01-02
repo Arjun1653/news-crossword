@@ -12,6 +12,7 @@ from uuid import uuid4
 from . import recovery
 from .contracts import LIMITS, day
 from .creator.crossings import opportunities, project
+from .creator.generation import allocation, verify_search
 from .creator.select import digest, rank
 from .engine import prepare, export
 from .evaluation import compare
@@ -67,7 +68,7 @@ def fingerprint(config, data, dates):
     policy = player_lock(source)
     return dict(settings=json.loads(json.dumps(asdict(config))), python=platform.python_version(),
                 code=digest(source), player=policy["fingerprint"], policy=policy,
-                seed=config.seed, learning_rule=RULE,
+                seed=config.seed, learning_rule=RULE, search=allocation(config.seed, config.search_budget),
                 snapshots={d: sha256((data / f"{day(d)}.json").read_bytes()).hexdigest() for d in dates},
                 dependencies="stdlib", provider=config.provider, calls=0, cost=0)
 
@@ -119,13 +120,20 @@ def development(config, data, out):
     return stats | dict(plays=result["puzzle"]["plays"])
 
 
-def checkpoint(record, expected, date, before):
+def checkpoint(record, expected, date, before, config=None):
     require(record["digest"] == digest(record["content"]), "damaged checkpoint")
     content = record["content"]
     log = content["log"]
     require(log["round"] == expected and log["date"] == date
             and content["before"] == before and content["puzzle"]["news_date"] == date,
             "checkpoint sequence mismatch")
+    search = content["search"]
+    ids = [row["id"] for row in content["ranking"]]
+    verify_search(search, before, ids, config)
+    require(log["generation_digest"] == digest(search["generation"])
+            and log["pool_digest"] == search["pool_digest"]
+            and sorted(ids) == sorted(row["id"] for row in content["initial_ranking"]),
+            "inconsistent generation trace or selector pool")
     board, observations = validate_round(content["puzzle"])
     require(digest(content.get("observations")) == digest([asdict(s) for s in observations]),
             "recorded observations differ from public attempts")
@@ -173,7 +181,7 @@ def train(config, data, out, submission):
         path = out / "rounds" / f"{i}.json"
         if not path.exists():
             start = perf_counter()
-            pool, candidates, boards, stats = prepare(config, date, data)
+            pool, candidates, boards, stats = prepare(config, date, data, generation_state=counts)
             initial = rank(boards, candidates, {})
             ranking = rank(boards, candidates, counts) if counts else initial
             board = boards[ranking[0]["id"]]
@@ -183,6 +191,7 @@ def train(config, data, out, submission):
             result, observations = _observed_trial(board, pool, f"round-{i}", date)
             after, readers, changes, report = update(counts, board, observations, plan)
             log = dict(round=i, date=date, readers=readers, selection=selection,
+                       generation_digest=digest(stats["generation"]),
                        recovery=recovery.log_entry(report),
                        changes=changes, before=digest(counts), after=digest(after),
                        timestamp=now(), pool_digest=stats["pool_digest"])
@@ -195,9 +204,9 @@ def train(config, data, out, submission):
                                    styles=[e.style for e in board.entries],
                                    elapsed_seconds=round(perf_counter()-start, 4))
             record = dict(content=content, digest=digest(content))
-            checkpoint(record, i, date, counts)
+            checkpoint(record, i, date, counts, config)
             write(path, record)
-        counts, log = checkpoint(read(path), i, date, counts)
+        counts, log = checkpoint(read(path), i, date, counts, config)
         logs.append(log)
     lock(out / "frozen.json", dict(initial={}, learned=counts, manifest=digest(manifest)))
     write(out / "improvement.jsonl", logs, lines=True)
@@ -216,7 +225,7 @@ def evaluate(config, data, out, submission, submission_date):
     frozen = read(out / "frozen.json")
     counts, logs = {}, []
     for i, date in enumerate(config.training, 1):
-        counts, log = checkpoint(read(out / "rounds" / f"{i}.json"), i, date, counts)
+        counts, log = checkpoint(read(out / "rounds" / f"{i}.json"), i, date, counts, config)
         logs.append(log)
     require(frozen == dict(initial={}, learned=counts, manifest=digest(manifest)), "state mismatch")
     # Require all snapshots and lock all three pairs before measuring a single score.

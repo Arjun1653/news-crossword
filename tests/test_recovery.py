@@ -171,10 +171,10 @@ class Recovery(TestCase):
             cfg = create_fixture(data)
             out = data / "runs" / "check"
             original = runner.prepare
-            def once(config, date, root):
+            def once(config, date, root, **kwargs):
                 if date != cfg.training[0]:
                     raise InterruptedError
-                return original(config, date, root)
+                return original(config, date, root, **kwargs)
             with patch.object(runner, "prepare", once), self.assertRaises(InterruptedError):
                 runner.train(cfg, data, out, out / "submission")
             record = runner.read(out / "rounds/1.json")
