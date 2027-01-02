@@ -1,5 +1,7 @@
 # One board, three solving paths
 
+[Reviewer walkthrough](../README.md) / [Results on news](#results-on-news) / [Command guide](commands.md)
+
 ## Creator
 
 ### Sources and clues
@@ -64,7 +66,7 @@ For each entry, take the largest product of a crossing’s value and the neighbo
 
 ### Comparing two selectors
 
-`prepare` constructs one pool with its own generation state. `compare_selectors` scores that pool from empty counts and again from the supplied selection state. Both passes use the same eligible facts, including alternatives for the crossing calculation. Repeating the comparison on a separately generated pool will allow the effect of selection to be checked under either generator.
+`prepare` constructs one pool with its own generation state. `compare_selectors` scores that pool from empty counts and again from the supplied selection state. Both passes use the same eligible facts, including alternatives for the crossing calculation. Repeating this comparison on both pools isolates the effect of selection under each generator.
 
 For each reader, sum the eight adjusted estimates with `math.fsum`. Measure how far the sum falls below five or exceeds six, with a zero gap inside the band. For example, forecasts of 4.5, 6.5 and 5 have a worst gap of 0.5 and a total gap of 1. They beat 4.49, 5 and 6 even though the latter total gap is only 0.51. The largest gap takes priority. Round the worst and total gaps to 12 decimal places only after computing them from full forecasts. This matches the precision used during construction.
 
@@ -119,7 +121,7 @@ The referee holds the key. A correct guess reveals the whole entry and clears th
 
 The offline probe uses deliberately fictional names. With a reliable crossing, the solver considers DANCER and SINGER, then tries SONG first to resolve the initial letter. With a weaker crossing, the same solver can guess DANCER, miss, solve SONG and retry SINGER. The development audit verifies the origin of each displayed candidate and repeats each session after changing hidden inputs. Removing a cue from one move tests that decision under the same prior feedback. A fresh game without that cue could take a different route.
 
-The players have perfect confirmation, bounded lexical recall and no personal background beyond permitted news and ordinary vocabulary. A small vocabulary can still leave entries blank, and simple word associations can produce overconfident guesses. Capitalisation and nearby words can misidentify relationships. The vocabulary and matching rules were developed with access to example puzzles. Results on development and previously used training dates are regression checks. Actual human behaviour and performance on unseen dates remain unmeasured.
+The players have perfect confirmation, bounded lexical recall and no personal background beyond permitted news and ordinary vocabulary. A small vocabulary can still leave entries blank, and simple word associations can produce overconfident guesses. Capitalisation and nearby words can misidentify relationships. The vocabulary and matching rules were developed with access to example puzzles. Results on development and previously used training dates are regression checks. The [held-out evaluation](#results-on-news) measured three new dates with these fixed players. Human performance remains unmeasured.
 
 ## Integration baseline
 
@@ -155,7 +157,7 @@ For example, three successes in four attempts give a parent estimate of 0.625. W
 
 The creator recognises its own clue templates. The first supported cue wins in this order — amount, named person, team, event, place, role. For example, “Surname of actor Vera” uses the person, while “Director of ‘Sunrise’, by surname” uses the role. A date or match score alone cannot supply an amount. Some useful details, including company and film names, lack a cue class. The rule can miss or misclassify unfamiliar wording.
 
-The synthetic runner records the rule version and the selected board’s pre-play and updated estimates in each private checkpoint. Each view includes a key, success and failure counts, estimate and support label. Unsupported and unseen cases are separate. One to three observations are labelled sparse. Replay rebuilds the tags from the clue, answer, headline, topic and saved style, then checks both profiles. The learned tables contain only category counts. Historical flat counts are incompatible.
+The runner records the rule version and the selected board’s pre-play and updated estimates in each private checkpoint. Each view includes a key, success and failure counts, estimate and support label. Unsupported and unseen cases are separate. One to three observations are labelled sparse. Replay rebuilds the tags from the clue, answer, headline, topic and saved style, then checks both profiles. The learned tables contain only category counts. Historical flat counts are incompatible.
 
 These estimates describe attempts, which depend on the reader reaching a clue. The views overlap and cannot establish the causal effect of a cue. Changing selection in a fictional example establishes that feedback reaches the ranking code. Measuring improvement requires an independent evaluation.
 
@@ -291,4 +293,45 @@ Disabling rotation helped on the two development sequences, raising hits from 15
 
 **Quit estimates are approximate.** The model expected about 1.38 quits across the 27 P3.4d sessions above. We observed eight. All eight ended with consecutive blanks after successful guesses. Six readers reached the last entry and four still scored five. The uniform ordering assumption understates this clustering. Removing only the explicit quit tie-break changed none of the 25 training and 60 evaluation choices across the five P3.4d sequences. Stopping still affects the earlier probability of reaching the target. Report actual quits, unattempted entries and target hits separately.
 
-For the official comparison, run training once from empty state, freeze the learned counts after round five and lock all evaluation choices before play. Report the initial and learned results, including ties and regressions. Reopen the policy only for a documented correctness, information leak or compliance defect. Scores alone cannot justify tuning or rerunning the experiment.
+The official run started from empty counts. The learned state was frozen after round five and all twelve choices were locked before evaluation play.
+
+## Results on news
+
+[The results table](../README.md#results-on-held-out-news) gives all 36 scores from the three new dates. The creator trained on 14–18 December 2026. It began with no evidence and collected 24, 23, 24, 24 and 24 outcomes. These dates had been used for regression. Neither agent saw the final news before the training freeze.
+
+### Following one update
+
+On training day one the sports reader left 1D blank on turn seven. All three readers contributed to the estimate. They solved 10 of 14 direct clues from headlines outside their own interests. The estimated chance of solving this particular clue fell from 0.900 to 0.610. The next day’s 8A shared several features. The initial selector’s choice ranked 46th among 157 boards under the new estimates. The forecast still missed. The sports fan quit with four solves. A shared feature and a later choice do not isolate the effect of one blank.
+
+For a stronger check I withheld all of round two’s observations in memory and kept rounds one and three fixed. On round four the candidate count fell from 26 to 11. Seven boards were shared, 19 disappeared and four appeared. The original winner was absent. In all 25 valid combinations of an earlier round and later target, restoring the observations reproduced the original search and selection digests. Withholding a round changed the winner in all 25 cases. The alternatives were never played. This measures dependence on evidence, not improvement. The [offline demo](../review.py) exercises the same procedure with invented stories.
+
+### Matched comparisons
+
+Each pair compares the same date and reader. Closer and further refer to distance from five or six solves.
+
+| Change | Hits gained | Closer | Same gap | Further | Same visible board, dates |
+|---|---:|---:|---:|---:|---:|
+| D vs A, full system | 5 | 7 | 1 | 1 | 0 |
+| B vs A, generation | 5 | 7 | 1 | 1 | 0 |
+| D vs C, generation | 5 | 6 | 2 | 1 | 0 |
+| C vs A, ranking | 0 | 1 | 8 | 0 | 1 |
+| D vs B, ranking | 0 | 0 | 9 | 0 | 0 |
+
+A and C chose the same visible puzzle on 2 January. Both choices received fresh games. C reduced the sports overshoot by one word on 1 January, but the score was still seven. Each configuration had one quit and zero unattempted words across its nine games. D predicted 0.204 quits in total. Misses can cluster after a reader has used up the easy answers, which the uniform ordering assumption misses.
+
+### Candidate quality before ranking
+
+After scoring the twelve choices, the evaluator played all 57 distinct boards within their respective pools. These 171 additional sessions were excluded from the primary comparison and from learning. Each count below is a number of boards except for the answer-set column.
+
+| Date | Generation | Boards | Answer sets | All three in range | At least two in range | Any quit |
+|---|---|---:|---:|---:|---:|---:|
+| 31 Dec 2026 | Initial | 3 | 1 | 0 | 0 | 0 |
+| 31 Dec 2026 | Learned | 12 | 4 | 9 | 9 | 0 |
+| 1 Jan 2027 | Initial | 9 | 2 | 0 | 0 | 0 |
+| 1 Jan 2027 | Learned | 18 | 6 | 0 | 15 | 0 |
+| 2 Jan 2027 | Initial | 6 | 2 | 0 | 6 | 3 |
+| 2 Jan 2027 | Learned | 9 | 3 | 0 | 9 | 6 |
+
+Giving each date equal weight, the share of boards with at least two readers in range rose from 33.3% to 86.1%. The share with all three in range rose from 0% to 25%, entirely on 31 December. The share with any quit rose from 16.7% to 22.2%. Boards share facts and clues, so the census adds no independent news days.
+
+The [command guide](commands.md) separates the offline examples from the original run. The evaluation articles came from The Guardian, The Indian Express and India Today. Each final entry was checked against its publisher and the stored text. Article dates retain the original publisher time zone. The checks covered the evidence for the clues, not independent verification of the news events.

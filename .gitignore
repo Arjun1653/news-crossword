@@ -7,6 +7,7 @@
 !/score_evaluation.py
 !/replay.py
 !/omit_lesson.py
+!/review.py
 !/pyproject.toml
 !/config/
 !/config/run.json
@@ -20,6 +21,7 @@
 !/tests/fictional_replay.json
 !/docs/
 !/docs/design.md
+!/docs/commands.md
 
 # Keep local state private even inside source directories.
 **/__pycache__/
